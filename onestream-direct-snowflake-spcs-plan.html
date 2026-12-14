@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>OneStream & Snowflake SPCS Direct Architecture & Internal Functionality Guide</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap');
+
+    @page {
+      size: A4;
+      margin: 18mm 16mm 18mm 16mm;
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+      @bottom-left {
+        content: "OneStream XF & Snowflake SPCS Direct Architecture Guide";
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      line-height: 1.6;
+      font-size: 9.5pt;
+      margin: 0;
+      padding: 0;
+    }
+
+    h1, h2, h3, h4 {
+      color: #0f172a;
+      font-weight: 700;
+      line-height: 1.25;
+      margin-top: 1.4em;
+      margin-bottom: 0.4em;
+    }
+
+    h1 {
+      font-size: 21pt;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #0f172a;
+      border-bottom: 2px solid #2563eb;
+      padding-bottom: 8px;
+      margin-top: 0;
+    }
+
+    h2 {
+      font-size: 13.5pt;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #1e293b;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 5px;
+      margin-top: 1.6em;
+    }
+
+    h3 {
+      font-size: 11pt;
+      font-weight: 700;
+      color: #2563eb;
+      margin-top: 1.2em;
+    }
+
+    p {
+      margin-top: 0;
+      margin-bottom: 0.8em;
+      color: #334155;
+    }
+
+    strong {
+      color: #0f172a;
+      font-weight: 700;
+    }
+
+    .badge-container {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 9999px;
+      font-size: 7.5pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .badge.blue {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+
+    .badge.green {
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid #a7f3d0;
+    }
+
+    .badge.orange {
+      background: #fff7ed;
+      color: #c2410c;
+      border: 1px solid #fed7aa;
+    }
+
+    .overview-hero {
+      background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-bottom: 20px;
+    }
+
+    .overview-hero p {
+      margin: 0;
+      font-size: 10pt;
+      color: #334155;
+    }
+
+    .step-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .step-number {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #2563eb;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 8.5pt;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .step-number.orange {
+      background: #ea580c;
+    }
+
+    .step-number.green {
+      background: #059669;
+    }
+
+    .step-title {
+      font-size: 10.5pt;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .step-body {
+      font-size: 9pt;
+      color: #475569;
+      padding-left: 34px;
+      margin: 0;
+    }
+
+    .diagram-box {
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 14px 0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 7.8pt;
+      line-height: 1.45;
+      white-space: pre;
+      overflow-x: auto;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin: 14px 0;
+    }
+
+    .feature-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 12px 14px;
+    }
+
+    .feature-card strong {
+      display: block;
+      color: #0f172a;
+      font-size: 9.5pt;
+      margin-bottom: 4px;
+    }
+
+    .feature-card p {
+      margin: 0;
+      font-size: 8.5pt;
+      color: #64748b;
+      line-height: 1.4;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 16px 0;
+      font-size: 8.5pt;
+    }
+
+    th {
+      background: #f1f5f9;
+      color: #334155;
+      font-weight: 700;
+      text-align: left;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      font-size: 8pt;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    td {
+      padding: 8px 10px;
+      border: 1px solid #e2e8f0;
+      vertical-align: top;
+      color: #334155;
+    }
+
+    tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+
+    .callout {
+      border-left: 4px solid #2563eb;
+      background: #f0f7ff;
+      padding: 10px 14px;
+      margin: 12px 0;
+      border-radius: 0 6px 6px 0;
+      font-size: 9pt;
+    }
+
+    .callout.orange {
+      border-left-color: #ea580c;
+      background: #fff7ed;
+    }
+
+    .callout.green {
+      border-left-color: #10b981;
+      background: #ecfdf5;
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 2px;
+      color: #0f172a;
+    }
+
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="badge-container">
+    <span class="badge blue">System Architecture Guide</span>
+    <span class="badge green">Direct Snowflake Native</span>
+    <span class="badge orange">Zero Azure Intermediate</span>
+  </div>
+
+  <h1>OneStream & Snowflake SPCS Direct Architecture</h1>
+
+  <div class="overview-hero">
+    <p>
+      This document explains <strong>how the OneStream Dimension Builder internally functions</strong> when deployed in <strong>Snowflake Snowpark Container Services (SPCS)</strong>, using <strong>Snowflake Internal Stages</strong> for zero-intermediate XML data exchange, and connecting directly to <strong>OneStream XF</strong>.
+    </p>
+  </div>
+
+  <h2>1. High-Level Architecture: The Three Layers</h2>
+  <p>
+    The entire system is composed of three interconnected environments that communicate over secure, encrypted HTTPS channels:
+  </p>
+
+  <div class="diagram-box">
++=======================================================================================================+
+| 1. BROWSER ACCESS LAYER                                                                               |
+|    Admins (Naga) & Developers (Karthikeya, Anirudh) access DimBuilder through an HTTPS URL            |
++==================================================+====================================================+
+                                                   |
+                                                   v
++=======================================================================================================+
+| 2. SNOWFLAKE PLATFORM (SPCS + STORAGE + SECURITY)                                                     |
+|                                                                                                       |
+|    [ SNOWPARK CONTAINER SERVICES (SPCS) ]                                                             |
+|     * Hosts the DimBuilder Web Application (React UI + Express REST Server)                           |
+|     * Manages User Authentication, Staging Engine, and Approval Workflows                             |
+|                                                                                                       |
+|    [ SNOWFLAKE STORAGE LAYER ]                                                                        |
+|     * Database Tables: Projects, Versions, Dimensions, Members, Relationships, Audit Logs             |
+|     * Snowflake Internal Stage (@DIMBUILDER_METADATA_STAGE): Direct storage for metadata XML files    |
+|                                                                                                       |
+|    [ EXTERNAL ACCESS INTEGRATION (EAI) ]                                                              |
+|     * Secure outbound gateway allowing DimBuilder to call OneStream REST APIs & Azure AD               |
++==================================================+====================================================+
+                                                   |
+                                                   v  (Direct HTTPS / OneStream REST / OAuth2)
++=======================================================================================================+
+| 3. ONESTREAM CLUSTER & EXTENDER RULES                                                                 |
+|                                                                                                       |
+|    [ ONESTREAM WEB SERVER ]                                                                           |
+|     * Authenticates with Azure AD OAuth2 Client Credentials                                           |
+|     * Receives Data Management sequence triggers from DimBuilder                                      |
+|                                                                                                       |
+|    [ ONESTREAM EXTENDER BUSINESS RULES ]                                                              |
+|     * DimBuilder_MetadataExtract: Extracts dimensions into XML and streams directly to Snowflake Stage |
+|     * DimBuilder_MetadataLoad: Pulls XML directly from Snowflake Stage & commits to OneStream App     |
++=======================================================================================================+
+  </div>
+
+  <div class="feature-grid">
+    <div class="feature-card">
+      <strong>Zero Azure Storage Accounts</strong>
+      <p>Metadata XML streams directly between OneStream and Snowflake Stages. No Azure Blob containers or SAS keys are needed.</p>
+    </div>
+    <div class="feature-card">
+      <strong>Enterprise SPCS Hosting</strong>
+      <p>Runs as a fully managed container service inside Snowflake with built-in high availability and single sign-on readiness.</p>
+    </div>
+    <div class="feature-card">
+      <strong>In-Place Staging & Approval</strong>
+      <p>Developers make edits in-place with orange visual cues; Admins review and batch-approve/reject with instant effect.</p>
+    </div>
+    <div class="feature-card">
+      <strong>Secure Outbound Gateway</strong>
+      <p>Snowflake's External Access Integration restricts outbound container traffic strictly to OneStream and Azure AD.</p>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h2>2. How the User Experience & Governance Engine Functions</h2>
+  <p>
+    The internal governance engine maintains separation of duties between Admins and Developers:
+  </p>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number">1</div>
+      <div class="step-title">Authentication & Role-Based Profiles</div>
+    </div>
+    <p class="step-body">
+      Users sign in through the branded portal. Admins (e.g. Naga) receive full access to User Management, Configuration, and the Approval Queue. Developers (e.g. Karthikeya, Anirudh) work in authoring mode with edit capabilities.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number orange">2</div>
+      <div class="step-title">In-Place Staging with Orange Visual Cues</div>
+    </div>
+    <p class="step-body">
+      When a Developer clicks <strong>"+"</strong> to add a member or drags a node in the hierarchy tree to a new parent, the system creates/updates the record in-place with status <code>pending_create</code> or <code>pending_move</code>. The row and tree node are immediately highlighted in <strong>orange</strong> so the developer can continue editing properties while it awaits approval.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number orange">3</div>
+      <div class="step-title">Dimension-Level Visual Notifications</div>
+    </div>
+    <p class="step-body">
+      The left sidebar hierarchy tree automatically aggregates pending proposals. Any dimension with changes awaiting review displays an orange highlight and an orange pending count badge (e.g. <code>[3]</code>), alerting the Admin immediately.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number green">4</div>
+      <div class="step-title">Admin Review: "Accept All" & "Reject All"</div>
+    </div>
+    <p class="step-body">
+      In the dimension's Workflows tab, Admins can inspect individual changes or click <strong>"Accept All"</strong> to approve everything in one click (records turn normal and become live) or <strong>"Reject All"</strong> (unapproved additions are removed, and moved nodes automatically restore to their original parent).
+    </p>
+  </div>
+
+  <h2>3. How Metadata Import Functions (Pull from OneStream to Snowflake)</h2>
+  <p>
+    When you import dimensions from OneStream, the data flows directly into Snowflake stage without touching Azure:
+  </p>
+
+  <div class="diagram-box">
+  [ USER ]            [ DIMBUILDER (SPCS) ]            [ SNOWFLAKE STAGE ]            [ ONESTREAM ENGINE ]
+     |                         |                                |                               |
+     | 1. Click "Import"       |                                |                               |
+     |------------------------>|                                |                               |
+     |                         | 2. Generate Target Path        |                               |
+     |                         |    & Presigned Upload URL      |                               |
+     |                         |------------------------------->|                               |
+     |                         |                                |                               |
+     |                         | 3. Call OneStream REST API with Upload URL                     |
+     |                         |--------------------------------------------------------------->|
+     |                         |                                |                               |
+     |                         |                                |   4. Extender Rule Extracts   |
+     |                         |                                |      Dimension Members to XML |
+     |                         |                                |                               |
+     |                         |                                |   5. Direct HTTPS PUT (XML)   |
+     |                         |                                |<------------------------------|
+     |                         |                                |                               |
+     |                         | 6. Read XML from Stage & Parse |                               |
+     |                         |<-------------------------------|                               |
+     |                         |                                |                               |
+     | 7. Display Table & Tree |                                |                               |
+     |<------------------------|                                |                               |
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number">1</div>
+      <div class="step-title">Target Stage Preparation</div>
+    </div>
+    <p class="step-body">
+      DimBuilder generates a secure destination path on the internal stage (e.g. <code>@DIMBUILDER_METADATA_STAGE/extract/Account_timestamp.xml</code>) and creates a time-limited presigned upload URL.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number">2</div>
+      <div class="step-title">Sequence Trigger via REST API</div>
+    </div>
+    <p class="step-body">
+      DimBuilder contacts the OneStream Web Server via REST (authenticated using Azure AD OAuth2 token) and triggers the Data Management sequence <code>DimBuilder_Extract_Metadata</code>, passing the target Snowflake URL.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number">3</div>
+      <div class="step-title">OneStream Extraction & Direct Streaming</div>
+    </div>
+    <p class="step-body">
+      OneStream's Extender Business Rule queries the requested dimension, formats the members and relationships into OneStream-standard XML, and performs a direct HTTPS PUT to stream the file straight into Snowflake.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number green">4</div>
+      <div class="step-title">Parsing & Interactive Display</div>
+    </div>
+    <p class="step-body">
+      DimBuilder loads the XML from Snowflake stage, runs the validation rules engine, and displays the dimensions in the interactive spreadsheet and hierarchy tree.
+    </p>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h2>4. How Metadata Deployment Functions (Push from Snowflake to OneStream)</h2>
+  <p>
+    When pushing approved dimension changes back to OneStream:
+  </p>
+
+  <div class="diagram-box">
+  [ USER ]            [ DIMBUILDER (SPCS) ]            [ SNOWFLAKE STAGE ]            [ ONESTREAM ENGINE ]
+     |                         |                                |                               |
+     | 1. Click "Push/Deploy"  |                                |                               |
+     |------------------------>|                                |                               |
+     |                         | 2. Generate Dimension XML      |                               |
+     |                         |    & Upload to Internal Stage  |                               |
+     |                         |------------------------------->|                               |
+     |                         |                                |                               |
+     |                         | 3. Create Presigned Download URL                               |
+     |                         |------------------------------->|                               |
+     |                         |                                |                               |
+     |                         | 4. Call OneStream REST API with Presigned Stage URL            |
+     |                         |--------------------------------------------------------------->|
+     |                         |                                |                               |
+     |                         |                                |   5. Direct HTTPS GET (XML)   |
+     |                         |                                |------------------------------>|
+     |                         |                                |                               |
+     |                         |                                |   6. Validate (Dry-Run) or    |
+     |                         |                                |      Commit to OneStream App  |
+     |                         |                                |                               |
+     |                         | 7. Receive Execution Report & Confirm in UI                    |
+     |<------------------------|----------------------------------------------------------------|
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number">1</div>
+      <div class="step-title">XML Generation & Stage Archival</div>
+    </div>
+    <p class="step-body">
+      DimBuilder compiles all approved member properties and parent-child links into OneStream-compliant XML and saves it to <code>@DIMBUILDER_METADATA_STAGE/push/Account_timestamp.xml</code>.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number">2</div>
+      <div class="step-title">Presigned URL Authorization</div>
+    </div>
+    <p class="step-body">
+      Snowflake generates a secure, 1-hour presigned download URL for that specific XML file. No credentials or permanent keys are passed outside of Snowflake.
+    </p>
+  </div>
+
+  <div class="step-card">
+    <div class="step-header">
+      <div class="step-number">3</div>
+      <div class="step-title">OneStream Execution & Commit</div>
+    </div>
+    <p class="step-body">
+      OneStream's Extender rule (<code>DimBuilder_MetadataLoad.vb</code>) downloads the XML directly from the Snowflake presigned URL, validates the schema (Dry Run) or applies the members and relationships into the OneStream application (Commit).
+    </p>
+  </div>
+
+  <h2>5. How Snowflake SPCS Hosts the System Securely</h2>
+  <div class="feature-grid">
+    <div class="feature-card">
+      <strong>Containerized Isolation</strong>
+      <p>DimBuilder runs inside a dedicated Compute Pool (<code>DIMBUILDER_POOL</code>). CPU, RAM, and storage scale on-demand with automatic suspension when idle.</p>
+    </div>
+    <div class="feature-card">
+      <strong>Public Ingress Endpoint</strong>
+      <p>Snowflake provides an HTTPS ingress URL. Users access the full interactive web application directly through their standard web browser.</p>
+    </div>
+    <div class="feature-card">
+      <strong>Egress Network Rules (EAI)</strong>
+      <p>The container's outbound traffic is strictly governed by Snowflake Network Rules. It can only talk to your designated OneStream Web Server and Azure AD endpoints.</p>
+    </div>
+    <div class="feature-card">
+      <strong>Server-Side Encryption</strong>
+      <p>All dimension XML files landing in <code>@DIMBUILDER_METADATA_STAGE</code> are encrypted at rest using Snowflake-managed keys (<code>SNOWFLAKE_SSE</code>).</p>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h2>6. Architecture Comparison: Previous vs. Snowflake Direct</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 25%;">Capability</th>
+        <th style="width: 37%;">Previous Architecture (Local + Azure)</th>
+        <th style="width: 38%;">New Architecture (Snowflake SPCS + Stages)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Hosting</strong></td>
+        <td>Local developer laptops running Node.js / Vite.</td>
+        <td><strong>Centralized Snowflake SPCS cloud container service.</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Intermediate Storage</strong></td>
+        <td>Azure Blob Storage Account requiring container SAS tokens.</td>
+        <td><strong>Zero Azure storage — direct Snowflake Internal Stage.</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Transfer Hops</strong></td>
+        <td>Two-hop pipeline: OneStream &rarr; Azure &rarr; Local Tool.</td>
+        <td><strong>Direct One-hop HTTPS stream between OneStream & Snowflake.</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Governance & Audit</strong></td>
+        <td>Local SQLite file per workstation.</td>
+        <td><strong>Enterprise Snowflake database with audit trails & approval logs.</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Network Security</strong></td>
+        <td>Open internet access from developer machines.</td>
+        <td><strong>Strict Snowflake Egress Network Rules & EAI gateway.</strong></td>
+      </tr>
+      <tr>
+        <td><strong>User Experience</strong></td>
+        <td>Manual terminal commands to start server.</td>
+        <td><strong>Single web URL accessed via browser with role-based logins.</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>7. What Information is Required to Connect</h2>
+  <p>
+    To connect DimBuilder in SPCS to your OneStream environment, here is what is needed in plain English:
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 28%;">Parameter</th>
+        <th style="width: 32%;">What It Is</th>
+        <th style="width: 40%;">Why It Is Needed</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>OneStream Base Web URL</strong></td>
+        <td>The web address of your OneStream Web Server (e.g. <code>https://os9azure.company.com/OneStreamWeb</code>).</td>
+        <td>Used by DimBuilder to send REST requests triggering Data Management sequences.</td>
+      </tr>
+      <tr>
+        <td><strong>OneStream App Name</strong></td>
+        <td>The name of your OneStream application (e.g. <code>GolfStream</code>).</td>
+        <td>Specifies which OneStream application's dimensions are being managed.</td>
+      </tr>
+      <tr>
+        <td><strong>Azure AD Tenant ID</strong></td>
+        <td>Your organization's Microsoft Entra (Azure AD) Directory ID GUID.</td>
+        <td>Identifies your company's Azure tenant for OAuth2 authentication.</td>
+      </tr>
+      <tr>
+        <td><strong>Azure AD Client ID</strong></td>
+        <td>The Application ID of the registered app in Azure AD.</td>
+        <td>Identifies DimBuilder as an authorized caller to OneStream.</td>
+      </tr>
+      <tr>
+        <td><strong>Azure AD Client Secret</strong></td>
+        <td>The confidential key generated in the Azure App Registration.</td>
+        <td>Allows DimBuilder to securely obtain an OAuth2 token.</td>
+      </tr>
+      <tr>
+        <td><strong>DM Sequence Names</strong></td>
+        <td>The names of the two Data Management sequences configured in OneStream (Load & Extract).</td>
+        <td>Tells OneStream which business rule sequence to execute when importing or deploying.</td>
+      </tr>
+    </tbody>
+  </table>
+
+</body>
+</html>

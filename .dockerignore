@@ -1,0 +1,23 @@
+node_modules
+data
+metadata
+.git
+.github
+.cortex
+coverage
+dist
+original
+autoresearch-master
+scripts/autoresearch/benchmark-cache.json
+scripts/autoresearch/results.tsv
+*.xlsx
+# Secrets and local-only files must never be baked into the image
+.env
+.env.*
+!.env.example
+.snowflake-keys
+*.zip
+*.pdf
+*.log
+test_out*.txt
+ts_test.txt

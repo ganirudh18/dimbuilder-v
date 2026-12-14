@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Plan: Direct OneStream Connection (Import + Export)</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    color: #1c2530;
+    line-height: 1.5;
+    font-size: 12px;
+    margin: 0;
+  }
+  .cover {
+    border-bottom: 4px solid #2a5bd7;
+    padding-bottom: 14px;
+    margin-bottom: 22px;
+  }
+  .cover h1 { font-size: 24px; margin: 0 0 6px; color: #17233a; }
+  .cover .sub { color: #5a6675; font-size: 13px; margin: 0; }
+  .meta { margin-top: 10px; font-size: 11px; color: #6b7686; }
+  .meta span { display: inline-block; margin-right: 18px; }
+  h2 {
+    font-size: 16px; color: #17233a; margin: 26px 0 8px;
+    border-bottom: 1px solid #d7deea; padding-bottom: 4px;
+  }
+  h3 { font-size: 13px; color: #2a5bd7; margin: 16px 0 6px; }
+  p { margin: 6px 0; }
+  ul, ol { margin: 6px 0 6px 18px; padding: 0; }
+  li { margin: 3px 0; }
+  code {
+    background: #eef1f7; padding: 1px 5px; border-radius: 4px;
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; color: #b1004e;
+  }
+  .file { color: #2a5bd7; font-weight: 600; }
+  .callout {
+    background: #fff6e6; border-left: 4px solid #e0972b;
+    padding: 8px 12px; margin: 10px 0; border-radius: 0 6px 6px 0;
+  }
+  .callout.sec { background: #fdecec; border-left-color: #d64545; }
+  .callout.ok { background: #eafaf0; border-left-color: #2e9c58; }
+  strong { color: #17233a; }
+
+  /* flow diagram */
+  .diagram {
+    border: 1px solid #d7deea; border-radius: 8px; padding: 16px;
+    margin: 12px 0; background: #f8fafd;
+  }
+  .lane { margin-bottom: 12px; }
+  .lane-title { font-size: 10px; text-transform: uppercase; letter-spacing: .5px;
+    color: #6b7686; margin-bottom: 6px; font-weight: 700; }
+  .nodes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .node {
+    background: #fff; border: 1.5px solid #2a5bd7; color: #17233a;
+    border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 600;
+  }
+  .node.os { border-color: #e0972b; }
+  .flowsteps { margin-top: 10px; font-size: 11px; }
+  .flowsteps div { margin: 3px 0; }
+  .arrow { color: #2a5bd7; font-weight: 700; }
+  table.crit { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 11px; }
+  table.crit td { border: 1px solid #d7deea; padding: 6px 8px; vertical-align: top; }
+  table.crit td:first-child { width: 42%; }
+  .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #d7deea;
+    font-size: 10px; color: #8a95a5; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Direct OneStream Connection &mdash; Import &amp; Export</h1>
+  <p class="sub">Implementation plan for a secure, direct metadata integration between dimbuilder and OneStream</p>
+  <div class="meta">
+    <span><strong>Project:</strong> dimbuilder (OneStream XF Dimension Builder)</span>
+    <span><strong>Date:</strong> August 13, 2026</span>
+    <span><strong>Status:</strong> Proposed</span>
+  </div>
+</div>
+
+<h2>1. Context</h2>
+<p>The app already has a substantial (but non-functional) integration scaffold. This plan hardens and completes it rather than starting fresh.</p>
+
+<h3>What already exists</h3>
+<ul>
+  <li><strong>Environment CRUD + admin gating:</strong> <span class="file">src/server/routes/environments.ts</span> &mdash; <code>/api/environments</code> with <code>test-connection</code>, <code>pull</code>, <code>deploy</code>, <code>deployments</code>, promotion pipelines, sync-status.</li>
+  <li><strong>Connector factory:</strong> <span class="file">src/server/connectors/onestream/index.ts</span> returns a mock client or the HTTP client.</li>
+  <li><strong>Skeleton REST client:</strong> <span class="file">src/server/connectors/onestream/httpClient.ts</span> &mdash; hardcoded OAuth2 client-credentials against <code>/connect/token</code> (scope <code>OneStreamAPI</code>) and <strong>fictional endpoints</strong> <code>/api/v1/health</code>, <code>/api/v1/dimensions/export</code>, <code>/api/v1/dimensions/import</code>. These do not exist in OneStream.</li>
+  <li><strong>Working data contract:</strong> XML import parser <span class="file">src/shared/xmlImport.ts</span> and exporter <span class="file">src/shared/xmlExport.ts</span> produce/consume the real <code>OneStreamXF/metadataRoot/dimensions</code> format with round-trip fidelity.</li>
+  <li><strong>Dormant scheduler:</strong> <span class="file">src/server/scheduler/jobScheduler.ts</span> defines a <code>sync_push</code> action but is <strong>never started</strong> in <span class="file">src/server/index.ts</span>.</li>
+</ul>
+
+<h3>Critical gaps (the actual work)</h3>
+<ol>
+  <li><strong>Wrong API model.</strong> OneStream has no generic dimension export/import REST endpoint. Its Web API authenticates then executes <strong>Data Management (DM) Sequences/Steps</strong>; metadata moves via file load/extract driven by those sequences. The client must be rewritten to this model.</li>
+  <li><strong>Secrets stored in plaintext.</strong> <code>environments.client_secret TEXT</code> (schema.ts ~line 387), redacted only at the API response layer (<code>mapEnvironmentSafe</code>). Not encrypted at rest.</li>
+  <li><strong>Auth is hardcoded</strong> to client-credentials; the design must consider all options (client credentials, Azure AD/Entra, API key).</li>
+  <li><strong>Pull is a dead end.</strong> <code>/pull</code> returns raw XML but never parses/previews/commits it into a project.</li>
+  <li><strong>No scheduled sync</strong> and <strong>no dry-run/preview</strong> for either direction.</li>
+</ol>
+
+<h3>OneStream integration model (grounded in OneStream 9.x REST API docs)</h3>
+<div class="diagram">
+  <div class="lane">
+    <div class="lane-title">dimbuilder</div>
+    <div class="nodes">
+      <div class="node">Environments UI</div>
+      <div class="node">OneStream Connector</div>
+      <div class="node">Secret Provider</div>
+      <div class="node">xmlImport / xmlExport</div>
+      <div class="node">jobScheduler</div>
+    </div>
+  </div>
+  <div class="lane">
+    <div class="lane-title">OneStream Web API</div>
+    <div class="nodes">
+      <div class="node os">Auth / token</div>
+      <div class="node os">DataManagement ExecuteSequence</div>
+      <div class="node os">File upload / extract</div>
+    </div>
+  </div>
+  <div class="flowsteps">
+    <div>UI &amp; jobScheduler <span class="arrow">&rarr;</span> OneStream Connector <span class="arrow">&rarr;</span> Secret Provider (decrypt in memory)</div>
+    <div>Connector <span class="arrow">&rarr;</span> Auth / token &nbsp;(1. get token)</div>
+    <div><strong>Push:</strong> Connector <span class="arrow">&rarr;</span> upload XML file <span class="arrow">&rarr;</span> ExecuteSequence (load) <span class="arrow">&rarr;</span> poll status</div>
+    <div><strong>Pull:</strong> Connector <span class="arrow">&rarr;</span> ExecuteSequence (extract) <span class="arrow">&rarr;</span> download file <span class="arrow">&rarr;</span> parseOneStreamXml <span class="arrow">&rarr;</span> preview/commit</div>
+  </div>
+</div>
+<ul>
+  <li><strong>Push (export):</strong> produce OneStream XML (already done) &rarr; upload file to OneStream &rarr; <code>ExecuteSequence</code> a metadata-load DM sequence &rarr; poll task status.</li>
+  <li><strong>Pull (import):</strong> <code>ExecuteSequence</code> a metadata-extract DM sequence &rarr; download the produced file &rarr; feed into <code>parseOneStreamXml</code> &rarr; preview/commit into a project.</li>
+  <li>The DM sequence names are <strong>OneStream-side prerequisites</strong> (configurable per environment), not something the app can invent.</li>
+</ul>
+
+<h2>2. Implementation steps</h2>
+
+<h3>Phase A &mdash; Security foundation (do first)</h3>
+<ol>
+  <li><strong>Secret encryption layer.</strong> Add <span class="file">src/server/security/secretVault.ts</span> with a <code>SecretProvider</code> interface and pluggable implementations:
+    <ul>
+      <li><code>LocalAesProvider</code> (default): AES-256-GCM via Node built-in <code>crypto</code>; master key from <code>DIMBUILDER_SECRET_KEY</code> env var (or OS keychain), never the DB. Stores <code>{iv, authTag, ciphertext}</code>.</li>
+      <li><code>EnvOnlyProvider</code>: never persists; resolves secret from a per-environment env var name.</li>
+      <li><code>ExternalVaultProvider</code> interface stub (Azure Key Vault / AWS Secrets Manager / HashiCorp) storing only a reference &mdash; pluggable, one concrete impl optional for v1.</li>
+      <li>Provider selected via config <code>integrations.onestream.secretProvider</code>.</li>
+    </ul>
+  </li>
+  <li><strong>Encrypt credentials at rest.</strong> Change the environments repo (<code>mapEnvironment</code>/create/update in <span class="file">src/server/db/repositories.ts</span>) to encrypt <code>clientSecret</code>/API key on write and decrypt only server-side when building a client. Add a migration in <span class="file">src/server/db/migrations.ts</span> to migrate existing plaintext rows (rename column to <code>secret_encrypted</code>). Keep <code>mapEnvironmentSafe</code> redaction unchanged.</li>
+</ol>
+
+<h3>Phase B &mdash; Real OneStream connector</h3>
+<ol start="3">
+  <li><strong>Pluggable auth.</strong> Add <span class="file">src/server/connectors/onestream/auth/</span> with <code>getAuthProvider(env)</code> returning <code>clientCredentials</code> (IdentityServer), <code>azureAd</code> (Entra token endpoint + resource/scope), or <code>apiKey</code> (static bearer/header). Add token caching with expiry. Extend <code>Environment</code>/schema with <code>authMode</code>, <code>tokenUrl</code>, <code>scope</code>, <code>resource</code>, <code>tenantId</code>, <code>sequenceLoadName</code>, <code>sequenceExtractName</code>.</li>
+  <li><strong>Rewrite the HTTP client</strong> <span class="file">src/server/connectors/onestream/httpClient.ts</span> to the real Web API:
+    <ul>
+      <li><code>testConnection()</code> &rarr; lightweight authenticated call (token issuance + a benign DM/status call).</li>
+      <li><code>executeSequence(name, params)</code> + <code>pollStatus(taskId)</code> against the DataManagement endpoint.</li>
+      <li><code>uploadFile()</code> / <code>downloadFile()</code> helpers for the metadata file exchange.</li>
+      <li><code>pushXml()</code> = upload &rarr; executeSequence(load) &rarr; poll. <code>pullDimensions()</code> = executeSequence(extract) &rarr; download &rarr; return XML.</li>
+      <li>Harden: request timeouts (AbortController), retry with backoff, TLS verification on, no secret logging, structured errors.</li>
+    </ul>
+  </li>
+</ol>
+
+<h3>Phase C &mdash; Complete pull &rarr; project</h3>
+<ol start="5">
+  <li><strong>Wire pull to import pipeline.</strong> In <span class="file">src/server/routes/environments.ts</span>, extend <code>/:id/pull</code> to run the extract, parse via <code>parseOneStreamXmlFromStream</code>, then reuse the existing preview/commit path from <span class="file">src/server/routes/import.ts</span> (new project or reseed existing with version snapshot + <code>project.importXml</code> audit). Add <code>?preview=true</code> for dry-run (counts, diffs, warnings &mdash; no writes).</li>
+</ol>
+
+<h3>Phase D &mdash; Preview + scheduled sync</h3>
+<ol start="6">
+  <li><strong>Dry-run for push.</strong> Add <code>?preview=true</code>/<code>dryRun</code> to <code>/:id/deploy</code> that builds the XML and (optionally) validates against OneStream without committing the load sequence.</li>
+  <li><strong>Scheduled sync.</strong> Start the scheduler in <span class="file">src/server/index.ts</span> (gated by <code>modules.scheduler</code>), add a <code>sync_pull</code> action beside the existing <code>sync_push</code> in <span class="file">src/server/scheduler/jobScheduler.ts</span>, and expose schedule CRUD. Record runs via <code>jobExecutions</code>.</li>
+</ol>
+
+<h3>Phase E &mdash; Frontend + config</h3>
+<ol start="8">
+  <li><strong>Environments UI.</strong> Extend the environments settings screen to choose auth mode, enter the DM sequence names, run test-connection, trigger pull (with preview/diff) and push (with dry-run), and view deployment/sync history. Never render secrets (rely on <code>mapEnvironmentSafe</code>).</li>
+  <li><strong>Config + docs.</strong> Add <code>integrations.onestream</code> block to <span class="file">src/shared/appConfigTypes.ts</span> and <span class="file">config/dimbuilder.yaml</span> (auth defaults, secret provider, timeouts, allowed hosts). Document OneStream-side prerequisites (the load/extract DM sequences, API user/role, allowed egress host).</li>
+</ol>
+
+<h2>3. Verification</h2>
+<ul>
+  <li><strong>Unit:</strong> secretVault round-trip (encrypt/decrypt, tamper &rarr; auth-tag failure); auth provider token caching/expiry; connector against a mocked OneStream server for success/timeout/401/500.</li>
+  <li><strong>Integration:</strong> extend the <code>mock</code> environment client so pull&rarr;preview&rarr;commit and push&rarr;deploy run end-to-end offline in tests.</li>
+  <li><strong>Migration:</strong> existing plaintext secrets migrate and decrypt; <code>mapEnvironmentSafe</code> still omits secrets in all list/get responses (assert no secret leaks in API JSON).</li>
+  <li><strong>Manual:</strong> against a real OneStream dev app &mdash; test-connection, pull (preview then commit), push (dry-run then load), one scheduled run.</li>
+  <li><strong>Build/type:</strong> run the project's tsc/test scripts (note the existing ~30 pre-existing TS errors &mdash; do not regress beyond those).</li>
+  <li>Run the <code>sql-verify</code>/<code>dbt-verify</code> agents only if DB query/transform logic changes materially.</li>
+</ul>
+
+<h2>4. Critical files</h2>
+<table class="crit">
+  <tr><td><span class="file">src/server/connectors/onestream/httpClient.ts</span></td><td>Rewrite to real DataManagement Web API + file exchange.</td></tr>
+  <tr><td><span class="file">src/server/routes/environments.ts</span></td><td>Wire pull&rarr;import, add preview/dry-run.</td></tr>
+  <tr><td><span class="file">src/server/db/repositories.ts</span></td><td>Encrypt/decrypt secrets around the environments repo.</td></tr>
+  <tr><td><span class="file">src/server/scheduler/jobScheduler.ts</span> + <span class="file">src/server/index.ts</span></td><td>Start scheduler, add <code>sync_pull</code>.</td></tr>
+  <tr><td><span class="file">src/shared/xmlImport.ts</span> / <span class="file">src/shared/xmlExport.ts</span></td><td>Reused as the data contract (no change expected).</td></tr>
+</table>
+
+<h2>5. Notes</h2>
+<div class="callout">
+  <strong>OneStream-side prerequisites (out of app scope):</strong> an API service account/role, two DM sequences (metadata extract + metadata load), and network egress allow-listing to the OneStream host. The app stores sequence names per environment.
+</div>
+<div class="callout sec">
+  <strong>Security:</strong> credentials are currently plaintext at rest. Phase A must land before any real environment is configured. Master keys live outside the database; TLS verification stays on; secrets are never logged or returned by the API.
+</div>
+<div class="callout ok">
+  <strong>Reuse:</strong> the existing OneStream XML import/export pipeline is the data contract and needs no change &mdash; the connector simply feeds it.
+</div>
+
+<div class="footer">
+  dimbuilder &mdash; Direct OneStream Connection implementation plan. Generated August 13, 2026.
+</div>
+
+</body>
+</html>

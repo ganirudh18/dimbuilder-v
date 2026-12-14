@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>OneStream Integration - Final Design</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1c2530; line-height: 1.5; font-size: 12px; margin: 0; }
+  .cover { border-bottom: 4px solid #2a5bd7; padding-bottom: 14px; margin-bottom: 22px; }
+  .cover h1 { font-size: 22px; margin: 0 0 6px; color: #17233a; }
+  .cover .sub { color: #5a6675; font-size: 13px; margin: 0; }
+  .meta { margin-top: 10px; font-size: 11px; color: #6b7686; }
+  .meta span { display: inline-block; margin-right: 18px; }
+  h2 { font-size: 16px; color: #17233a; margin: 26px 0 8px; border-bottom: 1px solid #d7deea; padding-bottom: 4px; }
+  p { margin: 6px 0; }
+  ul, ol { margin: 6px 0 6px 18px; padding: 0; }
+  li { margin: 4px 0; }
+  code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; color: #b1004e; }
+  .file { color: #2a5bd7; font-weight: 600; }
+  strong { color: #17233a; }
+  .callout { background: #fff6e6; border-left: 4px solid #e0972b; padding: 8px 12px; margin: 10px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { background: #fdecec; border-left-color: #d64545; }
+  .callout.ok { background: #eafaf0; border-left-color: #2e9c58; }
+
+  table.decisions { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 11px; }
+  table.decisions th { background: #17233a; color: #fff; text-align: left; padding: 6px 10px; font-weight: 600; }
+  table.decisions td { border: 1px solid #d7deea; padding: 6px 10px; vertical-align: top; }
+  table.decisions tr:nth-child(even) td { background: #f8fafd; }
+  table.decisions td:first-child { width: 26%; font-weight: 700; color: #2a5bd7; }
+
+  .worksplit { display: flex; gap: 14px; margin: 10px 0; }
+  .work { flex: 1; border: 1px solid #d7deea; border-radius: 8px; padding: 10px 12px; }
+  .work h4 { margin: 0 0 8px; font-size: 12px; color: #17233a; }
+  .work.os { background: #fff8ee; border-color: #e0972b; }
+  .work.app { background: #f1f6ff; border-color: #2a5bd7; }
+  .work ol { margin: 0 0 0 16px; padding: 0; }
+  .work li { margin: 4px 0; font-size: 10.5px; }
+
+  table.crit { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 11px; }
+  table.crit td { border: 1px solid #d7deea; padding: 6px 8px; vertical-align: top; }
+  table.crit td:first-child { width: 40%; }
+
+  .footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #d7deea; font-size: 10px; color: #8a95a5; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>OneStream Integration &mdash; Final Design</h1>
+  <p class="sub">Consolidated implementation plan: Azure AD authentication, custom Business Rules, Azure Blob Storage transport</p>
+  <div class="meta">
+    <span><strong>Project:</strong> dimbuilder (OneStream XF Dimension Builder)</span>
+    <span><strong>Date:</strong> August 20, 2026</span>
+    <span><strong>Status:</strong> Finalized &mdash; ready to sequence</span>
+  </div>
+</div>
+
+<h2>1. Decisions locked in</h2>
+<table class="decisions">
+  <tr><th>Area</th><th>Decision</th></tr>
+  <tr><td>Authentication</td><td>Azure AD (OAuth2) against self-hosted OneStream at <code>os9azure.companyname.com</code></td></tr>
+  <tr><td>Metadata processing</td><td>Custom OneStream Business Rules + Data Management Sequences (no ACM)</td></tr>
+  <tr><td>File transport</td><td>Azure Blob Storage (new storage account/container to be provisioned)</td></tr>
+  <tr><td>Trigger</td><td>On-demand REST call now; scheduled sync added later via the existing dormant jobScheduler</td></tr>
+  <tr><td>Secret storage</td><td>Local AES-256 encryption, master key from an environment variable</td></tr>
+  <tr><td>Business Rule authorship</td><td>Drafted with this app's help; deployed, compiled, and wired into a DM Sequence by someone with OneStream Business Rules editor access</td></tr>
+  <tr><td>Test environment</td><td>Production only &mdash; no sandbox currently available (see Section 5, risk mitigation)</td></tr>
+</table>
+
+<h2>2. How it works, end to end</h2>
+<p><strong>Push (our metadata into OneStream):</strong> the app builds the OneStream-format XML (already working) and uploads it to an Azure Blob Storage container. The app then authenticates to OneStream via Azure AD, logs on (<code>Authentication/Logon</code>), opens the target application (<code>Application/OpenApplication</code>), and calls <code>DataManagement/ExecuteSequence</code> naming the "load" sequence. That sequence runs a Business Rule which downloads the file from Blob Storage, parses it, and creates/updates the actual dimension members and hierarchy inside OneStream via OneStream's internal metadata API. The app polls the sequence status until it completes and records the result.</p>
+<p><strong>Pull (OneStream's metadata into our app):</strong> same login chain, but the app triggers an "extract" sequence instead. The Business Rule for that sequence reads OneStream's current members and hierarchy, builds the same XML format, and uploads it to Blob Storage. The app polls for completion, downloads the file, parses it, and shows a preview of what would change before anything is committed into a project.</p>
+<p><strong>Why it works this way:</strong> OneStream's REST API has no endpoint that reads or writes dimension data directly &mdash; it can only trigger automation already configured inside OneStream. So the file has to travel through a shared location both sides can reach (Azure Blob Storage), and the logic that actually understands the file has to live inside OneStream as a Business Rule.</p>
+
+<h2>3. Two-sided work breakdown</h2>
+<div class="worksplit">
+  <div class="work os">
+    <h4>OneStream side (your team/admin)</h4>
+    <ol>
+      <li>Confirm Azure AD is actually configured for REST API authentication on the OneStream Application Server (not just assumed from hosting on Azure infrastructure).</li>
+      <li>Take the load/extract Business Rule code (drafted collaboratively, see Section 4) and paste it into the Business Rules editor, fix version-specific compile issues, and validate it compiles.</li>
+      <li>Wire the compiled rules into two Data Management Sequences (load, extract) and record their exact names.</li>
+      <li>Provision a service account/Azure AD app registration scoped only to opening this application and running these two sequences.</li>
+      <li>Confirm whether "Copy Application" (or equivalent) is available to create a temporary test copy before the first real production run.</li>
+    </ol>
+  </div>
+  <div class="work app">
+    <h4>App side (this app's implementation scope)</h4>
+    <ol>
+      <li>Local AES-256 secret vault; encrypt OneStream and Azure Blob credentials at rest.</li>
+      <li>Azure AD auth chain: acquire token &rarr; Logon &rarr; OpenApplication &rarr; SessionInfo caching.</li>
+      <li>Azure Blob Storage client: upload (push) / download (pull), one container with push/pull prefixes per environment.</li>
+      <li>ExecuteSequence trigger + status polling, parameterized by sequence names per environment.</li>
+      <li>Wire pull &rarr; parse &rarr; preview/commit into a project.</li>
+      <li>In-app dry-run: diff outgoing XML against the last pulled OneStream state before triggering load &mdash; our safety net given no sandbox.</li>
+      <li>Scheduled sync (later): start the dormant jobScheduler, add sync_pull alongside sync_push.</li>
+      <li>Environments UI: configure credentials, Blob connection, sequence names; run test-connection/pull/push; show history.</li>
+    </ol>
+  </div>
+</div>
+
+<h2>4. Business Rule collaboration</h2>
+<p>The load and extract Business Rule logic (typically VB.NET or C# in OneStream) will be drafted collaboratively &mdash; covering reading the Blob-staged XML, mapping it to <code>BRApi.Metadata</code> calls per dimension type (members, relationships, properties), error handling, and building the extract XML in the reverse direction. Your OneStream developer/admin takes that draft, adapts it to your exact OneStream version's Business Rule API surface, compiles it inside OneStream, and configures the Data Management Sequence around it.</p>
+<div class="callout">This is a collaborative handoff, not a one-sided deliverable &mdash; code cannot be compiled, validated, or deployed directly into your OneStream instance from this app.</div>
+
+<h2>5. Risk: no sandbox environment</h2>
+<div class="callout warn">
+  Testing this against production only, with no isolated copy, means the first real execution of a new Business Rule touches live dimension data.
+</div>
+<p><strong>Mitigation, in priority order:</strong></p>
+<ol>
+  <li><strong>Preferred:</strong> ask your OneStream admin whether "Copy Application" (or an equivalent backup/restore-based clone) can create a temporary test copy of the application &mdash; the standard OneStream mechanism for this, requiring no new license.</li>
+  <li><strong>If unavailable:</strong> rely on the in-app dry-run diff before every push, and run the first few real pushes against a disposable, non-critical member (e.g. an unused UD8 member) rather than Account/Entity hierarchy, to validate Business Rule behavior with minimal blast radius.</li>
+  <li>Either way, do not enable scheduled/automatic push until manual on-demand pushes have been verified successful multiple times.</li>
+</ol>
+
+<h2>6. Sequencing</h2>
+<ol>
+  <li>Secret vault + encryption (no OneStream/Azure dependency &mdash; start immediately).</li>
+  <li>Confirm Azure AD REST auth is actually enabled on OneStream; confirm Copy Application availability.</li>
+  <li>Provision Azure Blob Storage account/container.</li>
+  <li>Build the Azure AD auth chain and Blob Storage client against real credentials.</li>
+  <li>Draft Business Rules collaboratively; hand off for OneStream-side deployment.</li>
+  <li>Build ExecuteSequence trigger/polling once sequence names exist.</li>
+  <li>Wire pull &rarr; preview &rarr; commit; add push dry-run.</li>
+  <li>First production test: disposable member push/pull, verify round-trip.</li>
+  <li>Scheduled sync + Environments UI polish, once manual flow is proven reliable.</li>
+</ol>
+
+<h2>7. Verification</h2>
+<ul>
+  <li>Unit test the Blob Storage client and ExecuteSequence trigger against mocks before any real OneStream call.</li>
+  <li>Confirm no secrets appear in logs, error messages, or API responses.</li>
+  <li>First real test uses a disposable, non-critical member &mdash; verify it appears correctly in OneStream, then pull it back and confirm the parsed result matches exactly.</li>
+  <li>Only after several successful manual runs, enable scheduled sync.</li>
+</ul>
+
+<h2>8. Critical files</h2>
+<table class="crit">
+  <tr><td><code>src/server/connectors/onestream/blobTransport.ts</code> (new)</td><td>Azure Blob Storage upload/download client.</td></tr>
+  <tr><td><code>src/server/connectors/onestream/processing/executeSequence.ts</code> (new)</td><td>ExecuteSequence trigger + status poll.</td></tr>
+  <tr><td><span class="file">src/server/connectors/onestream/httpClient.ts</span></td><td>Azure AD token acquisition + Logon/OpenApplication chain.</td></tr>
+  <tr><td><span class="file">src/server/routes/environments.ts</span></td><td>Wire pull&rarr;import, dry-run for push, Azure/sequence config per environment.</td></tr>
+  <tr><td><span class="file">src/server/db/repositories.ts</span></td><td>AES-256 secret encryption around the environments repo.</td></tr>
+  <tr><td><span class="file">src/shared/xmlExport.ts</span> / <span class="file">src/shared/xmlImport.ts</span></td><td>Unchanged, reused as-is.</td></tr>
+  <tr><td>OneStream-side (outside this repo)</td><td>The two Business Rules and their Data Management Sequences, co-drafted per Section 4.</td></tr>
+</table>
+
+<div class="callout ok"><strong>Bottom line:</strong> the design is finalized and buildable. The two hard dependencies before real progress against production are: (1) confirming Azure AD REST auth is actually enabled on OneStream, and (2) resolving the sandbox gap before the first live Business Rule execution.</div>
+
+<div class="footer">dimbuilder &mdash; OneStream Integration Final Design. Generated August 20, 2026.</div>
+
+</body>
+</html>

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Ways to Build OneStream Import/Export</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1c2530; line-height: 1.5; font-size: 12px; margin: 0; }
+  .cover { border-bottom: 4px solid #2a5bd7; padding-bottom: 14px; margin-bottom: 22px; }
+  .cover h1 { font-size: 23px; margin: 0 0 6px; color: #17233a; }
+  .cover .sub { color: #5a6675; font-size: 13px; margin: 0; }
+  .meta { margin-top: 10px; font-size: 11px; color: #6b7686; }
+  .meta span { display: inline-block; margin-right: 18px; }
+  h2 { font-size: 16px; color: #17233a; margin: 26px 0 8px; border-bottom: 1px solid #d7deea; padding-bottom: 4px; }
+  h3 { font-size: 13px; color: #2a5bd7; margin: 16px 0 6px; }
+  p { margin: 6px 0; }
+  ul, ol { margin: 6px 0 6px 18px; padding: 0; }
+  li { margin: 3px 0; }
+  code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; color: #b1004e; }
+  .file { color: #2a5bd7; font-weight: 600; }
+  strong { color: #17233a; }
+  .callout { background: #fff6e6; border-left: 4px solid #e0972b; padding: 8px 12px; margin: 10px 0; border-radius: 0 6px 6px 0; }
+  .callout.ok { background: #eafaf0; border-left-color: #2e9c58; }
+  .callout.rec { background: #eef3fd; border-left-color: #2a5bd7; }
+
+  table.opts { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 10.5px; }
+  table.opts th { background: #17233a; color: #fff; text-align: left; padding: 6px 8px; font-weight: 600; }
+  table.opts td { border: 1px solid #d7deea; padding: 6px 8px; vertical-align: top; }
+  table.opts tr:nth-child(even) td { background: #f8fafd; }
+  table.opts td.tag { font-weight: 700; color: #2a5bd7; white-space: nowrap; }
+
+  .diagram { border: 1px solid #d7deea; border-radius: 8px; padding: 16px; margin: 12px 0; background: #f8fafd; }
+  .layer { margin-bottom: 10px; }
+  .layer-title { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: #6b7686; margin-bottom: 6px; font-weight: 700; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .node { background: #fff; border: 1.5px solid #2a5bd7; color: #17233a; border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 600; }
+  .node.iface { border-color: #6b7686; border-style: dashed; }
+  .down { text-align: center; color: #6b7686; font-size: 13px; margin: 4px 0; }
+
+  table.crit { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 11px; }
+  table.crit td { border: 1px solid #d7deea; padding: 6px 8px; vertical-align: top; }
+  table.crit td:first-child { width: 40%; }
+  .footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #d7deea; font-size: 10px; color: #8a95a5; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Ways to Build OneStream Import/Export</h1>
+  <p class="sub">Architectural options for the metadata exchange bridge between dimbuilder and OneStream</p>
+  <div class="meta">
+    <span><strong>Project:</strong> dimbuilder (OneStream XF Dimension Builder)</span>
+    <span><strong>Date:</strong> August 13, 2026</span>
+    <span><strong>Status:</strong> Proposed &mdash; companion to the Direct OneStream Connection plan</span>
+  </div>
+</div>
+
+<h2>1. Context recap</h2>
+<p>Confirmed directly from OneStream's REST API documentation: the entire API is four families &mdash; <code>Authentication</code> (Logon), <code>Application</code> (OpenApplication), <code>DataManagement</code> (ExecuteSequence/ExecuteStep), <code>DataProvider</code> (read-only JSON from adapters/Cube Views). None of them read or write dimension metadata directly. <code>ExecuteSequence</code> only <strong>triggers automation already configured in OneStream</strong> &mdash; it does not carry the metadata payload itself.</p>
+<p>"Connecting our app to OneStream" is really two separable problems:</p>
+<ol>
+  <li><strong>How does the metadata payload physically move</strong> between our app and OneStream (a file, since there is no metadata REST body for it)?</li>
+  <li><strong>How does OneStream process that payload</strong> once it arrives (ACM's built-in staging/workflow, or custom Business Rules)?</li>
+</ol>
+<p>Our app's job is the same either way: produce/consume the OneStream XML (already built &mdash; <span class="file">src/shared/xmlExport.ts</span> / <span class="file">src/shared/xmlImport.ts</span>) and call the REST auth chain + <code>ExecuteSequence</code> to kick off processing. What changes per option is <em>where the file goes</em> and <em>what runs on the OneStream side</em>.</p>
+<div class="callout">Both open questions (ACM licensing, file-transport reachability) are currently unanswered &mdash; the design below is deliberately pluggable so implementation does not have to wait for those answers.</div>
+
+<h2>2. Option matrix</h2>
+
+<h3>A. OneStream-side processing (how the file becomes dimension changes)</h3>
+<table class="opts">
+  <tr><th>Option</th><th>Description</th><th>Effort</th><th>Depends on</th></tr>
+  <tr><td class="tag">A1. ACM-native</td><td>Reuse Application Control Manager's default "Metadata Import" DM Group + staging tables + approval workflow. Our app just produces the file/format ACM's connector expects.</td><td>Low on OneStream side (already built by OneStream)</td><td>ACM must be licensed/installed</td></tr>
+  <tr><td class="tag">A2. Custom Business Rules + DM Sequence</td><td>A OneStream developer writes Business Rules that read a staged file and call the Metadata Business Rule API (<code>BRApi.Metadata</code>) to create/update members and relationships, wired into a custom DM Sequence for load, and a companion sequence for extract.</td><td>Medium-high, one-time OneStream-side build</td><td>Someone with OneStream Business Rules development access (in-house or implementation partner)</td></tr>
+  <tr><td class="tag">A3. Governed request workflow (ACM)</td><td>Same as A1 but treat every push as a request requiring human approval in ACM before commit &mdash; safer for production metadata changes.</td><td>Low extra effort, adds a manual approval step</td><td>ACM</td></tr>
+</table>
+
+<h3>B. File transport (how the payload physically reaches/leaves OneStream)</h3>
+<table class="opts">
+  <tr><th>Option</th><th>Description</th><th>Effort</th><th>Depends on</th></tr>
+  <tr><td class="tag">B1. Shared network drive (UNC/SMB)</td><td>App writes/reads directly to a network path both the app server and OneStream server can reach. Business Rules read/write that same path.</td><td>Low if network already allows it</td><td>Network line-of-sight between app host and OneStream host</td></tr>
+  <tr><td class="tag">B2. SFTP</td><td>Both sides push/pull through an SFTP server. Works across network boundaries/DMZs without direct file-share access.</td><td>Low-medium (need SFTP creds/host)</td><td>An SFTP endpoint either side can stand up</td></tr>
+  <tr><td class="tag">B3. Cloud object storage (S3/Azure Blob)</td><td>App uploads/downloads to a bucket/container; a OneStream Business Rule or connector reads/writes the same location.</td><td>Medium (needs a Business Rule capable of hitting cloud storage, or a sync agent)</td><td>Cloud storage account + OneStream-side code able to reach it</td></tr>
+  <tr><td class="tag">B4. OneStream Documents library</td><td>Business Rules write/read files as "Documents" objects inside OneStream itself, avoiding external storage entirely.</td><td>Medium (custom Business Rule needed either way)</td><td>Same OneStream dev dependency as A2</td></tr>
+</table>
+
+<h3>C. Trigger / orchestration (how the exchange happens)</h3>
+<table class="opts">
+  <tr><th>Option</th><th>Description</th><th>Effort</th><th>Real-time?</th></tr>
+  <tr><td class="tag">C1. On-demand REST trigger</td><td>App calls Logon &rarr; OpenApplication &rarr; ExecuteSequence the moment a user clicks Pull/Push, then polls status.</td><td>Medium (auth chain + polling)</td><td>Yes, user-initiated</td></tr>
+  <tr><td class="tag">C2. Scheduled batch, REST-triggered</td><td>Same chain, run on a cron via the existing (dormant) jobScheduler.</td><td>Low once C1 exists</td><td>Near-real-time (interval-based)</td></tr>
+  <tr><td class="tag">C3. Scheduled batch, no REST at all</td><td>App just drops/picks up files on a schedule; a OneStream-side schedule processes them independently. No ExecuteSequence call from our side.</td><td>Lowest engineering effort</td><td>Slowest, least visibility</td></tr>
+</table>
+
+<h2>3. Recommended combination (pluggable, doesn't block on the unknowns)</h2>
+<p>Build the connector so <strong>A</strong> and <strong>B</strong> are each swappable strategies behind an interface, and default to <strong>C1 + C2</strong> (on-demand now, scheduled later) since that is the only combination giving pass/fail feedback in the UI.</p>
+
+<div class="diagram">
+  <div class="layer">
+    <div class="layer-title">Application</div>
+    <div class="row"><div class="node">dimbuilder connector</div></div>
+  </div>
+  <div class="down">&darr;&darr;</div>
+  <div class="layer">
+    <div class="layer-title">Pluggable interfaces</div>
+    <div class="row">
+      <div class="node iface">FileTransport interface</div>
+      <div class="node iface">OneStreamProcessing interface</div>
+    </div>
+  </div>
+  <div class="down">&darr;&darr;</div>
+  <div class="layer">
+    <div class="layer-title">FileTransport implementations</div>
+    <div class="row">
+      <div class="node">UNC / SMB</div>
+      <div class="node">SFTP</div>
+      <div class="node">Cloud storage</div>
+    </div>
+  </div>
+  <div class="layer">
+    <div class="layer-title">OneStreamProcessing implementations</div>
+    <div class="row">
+      <div class="node">ACM-native</div>
+      <div class="node">Custom Business Rules</div>
+    </div>
+  </div>
+</div>
+
+<p>Whichever answer comes back from the OneStream/infra team, this means implementing <strong>one adapter</strong>, not a redesign. The REST auth chain (Logon / OpenApplication / ExecuteSequence) and the XML build/parse logic stay identical regardless of the A/B choice.</p>
+<ul>
+  <li><strong>Push:</strong> build XML (existing) &rarr; <code>FileTransport.write(xml)</code> &rarr; Logon/OpenApplication &rarr; <code>ExecuteSequence(loadSequenceName)</code> &rarr; poll status &rarr; record deployment result.</li>
+  <li><strong>Pull:</strong> Logon/OpenApplication &rarr; <code>ExecuteSequence(extractSequenceName)</code> &rarr; poll status &rarr; <code>FileTransport.read()</code> &rarr; <code>parseOneStreamXml</code> &rarr; preview/commit.</li>
+</ul>
+
+<h2>4. Resolving the two open unknowns</h2>
+<p>Do this in parallel with early build phases, not before &mdash; neither blocks starting the security foundation or auth chain.</p>
+<ul>
+  <li><strong>ACM licensing:</strong> ask whoever owns the OneStream admin console &mdash; Application Menu / Solution Exchange will show "Application Control Manager" if installed, or check with your OneStream account rep/implementation partner.</li>
+  <li><strong>File transport reachability:</strong> ask your network/infra team whether the app host can reach the OneStream application server's file system (B1), or whether an SFTP/cloud intermediary is required (B2/B3).</li>
+</ul>
+
+<h2>5. Revised implementation phases</h2>
+<ol>
+  <li><strong>Security foundation</strong> (unchanged from prior plan) &mdash; secret vault, encrypted credentials, migration.</li>
+  <li><strong>Auth chain</strong> &mdash; implement Logon &rarr; OpenApplication SI chaining with pluggable token source (PAT for Cloud, Azure AD/Okta/PingFederate for self-hosted), token/SI caching with expiry.</li>
+  <li><strong>FileTransport interface + one concrete implementation</strong> &mdash; start with whichever of B1/B2/B3 is confirmed reachable; stub the others behind the same interface.</li>
+  <li><strong>OneStreamProcessing interface</strong> &mdash; <code>pushXml()</code>/<code>pullDimensions()</code> implemented as write/read via FileTransport + ExecuteSequence trigger + status poll. Sequence names configurable per environment.</li>
+  <li><strong>Wire pull &rarr; preview &rarr; commit</strong> into a project.</li>
+  <li><strong>Dry-run/preview for push</strong>, <strong>scheduled sync</strong> via the existing dormant jobScheduler.</li>
+  <li><strong>Environments UI</strong> to configure auth mode, file transport type + connection details, sequence names, and to run test-connection/pull/push with visible status.</li>
+</ol>
+
+<h2>6. Verification</h2>
+<ul>
+  <li>Unit test each FileTransport/OneStreamProcessing implementation against a mock/local double before touching real OneStream.</li>
+  <li>Integration test the full push/pull loop against a sandbox OneStream app once ACM/transport answers are known.</li>
+  <li>Confirm no secrets appear in logs, error messages, or API responses at every phase.</li>
+</ul>
+
+<h2>7. Critical files</h2>
+<table class="crit">
+  <tr><td><code>src/server/connectors/onestream/fileTransport/</code> (new)</td><td>Pluggable file transport implementations.</td></tr>
+  <tr><td><code>src/server/connectors/onestream/processing/</code> (new)</td><td>ACM-native vs custom-BR trigger implementations.</td></tr>
+  <tr><td><span class="file">src/server/connectors/onestream/httpClient.ts</span></td><td>Auth chain (Logon/OpenApplication/ExecuteSequence/poll).</td></tr>
+  <tr><td><span class="file">src/server/routes/environments.ts</span></td><td>Exposes transport/sequence config per environment.</td></tr>
+  <tr><td>Original plan's Phase A (secret vault, encryption)</td><td>Still applies unchanged.</td></tr>
+</table>
+
+<div class="callout rec"><strong>Recommendation:</strong> build the pluggable interfaces now; they de-risk the two unresolved dependencies and mean no rework once ACM licensing and network reachability are confirmed.</div>
+
+<div class="footer">dimbuilder &mdash; Ways to Build OneStream Import/Export. Companion to the Direct OneStream Connection implementation plan. Generated August 13, 2026.</div>
+
+</body>
+</html>

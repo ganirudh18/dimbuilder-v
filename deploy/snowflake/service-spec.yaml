@@ -1,0 +1,50 @@
+spec:
+  containers:
+  - name: app
+    image: /dimbuilder_app/app/images/sr_os_metadatabuilder:onestream-v5
+    env:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      NODE_ENV: "production"
+      NODE_OPTIONS: "--max-old-space-size=2560"
+      TRUST_PROXY: "1"
+      DB_DRIVER: "snowflake"
+      SNOWFLAKE_WAREHOUSE: "OPENFLOW_WH"
+      SNOWFLAKE_DATABASE: "DIMBUILDER_APP"
+      SNOWFLAKE_SCHEMA: "APP"
+      METADATA_DIRECTORY: "/app/data/metadata"
+      # Uploads must not go to the stage volume (/app/data): a file written there cannot be read back immediately.
+      UPLOADS_DIRECTORY: "/scratch/uploads"
+      AUTH_ENABLED: "false"
+    secrets:
+    # Master key for encrypting stored OneStream PATs (created by 03_onestream_egress.sql).
+    - snowflakeSecret:
+        objectName: DIMBUILDER_APP.APP.DIMBUILDER_SECRET_KEY
+      secretKeyRef: secret_string
+      envVarName: DIMBUILDER_SECRET_KEY
+    readinessProbe:
+      port: 8787
+      path: /api/health
+    volumeMounts:
+    - name: appfiles
+      mountPath: /app/data
+    - name: scratch
+      mountPath: /scratch
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: "0.5"
+      limits:
+        memory: 3Gi
+        cpu: "1"
+  endpoints:
+  - name: web
+    port: 8787
+    public: true
+  volumes:
+  - name: appfiles
+    source: stage
+    stageConfig:
+      name: "@DIMBUILDER_APP.APP.APP_FILES"
+  - name: scratch
+    source: local

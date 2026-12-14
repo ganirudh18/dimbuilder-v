@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>OneStream Connection via Business Rules + Documents Library</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1c2530; line-height: 1.5; font-size: 12px; margin: 0; }
+  .cover { border-bottom: 4px solid #2a5bd7; padding-bottom: 14px; margin-bottom: 22px; }
+  .cover h1 { font-size: 22px; margin: 0 0 6px; color: #17233a; }
+  .cover .sub { color: #5a6675; font-size: 13px; margin: 0; }
+  .meta { margin-top: 10px; font-size: 11px; color: #6b7686; }
+  .meta span { display: inline-block; margin-right: 18px; }
+  h2 { font-size: 16px; color: #17233a; margin: 26px 0 8px; border-bottom: 1px solid #d7deea; padding-bottom: 4px; }
+  h3 { font-size: 13px; color: #2a5bd7; margin: 16px 0 6px; }
+  p { margin: 6px 0; }
+  ul, ol { margin: 6px 0 6px 18px; padding: 0; }
+  li { margin: 4px 0; }
+  code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; color: #b1004e; }
+  .file { color: #2a5bd7; font-weight: 600; }
+  strong { color: #17233a; }
+  .callout { background: #fff6e6; border-left: 4px solid #e0972b; padding: 8px 12px; margin: 10px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { background: #fdecec; border-left-color: #d64545; }
+  .callout.ok { background: #eafaf0; border-left-color: #2e9c58; }
+
+  .diagram { border: 1px solid #d7deea; border-radius: 8px; padding: 16px; margin: 12px 0; background: #f8fafd; }
+  .col2 { display: flex; gap: 18px; }
+  .side { flex: 1; }
+  .side-title { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: #6b7686; margin-bottom: 8px; font-weight: 700; text-align: center; }
+  .node { background: #fff; border: 1.5px solid #2a5bd7; color: #17233a; border-radius: 6px; padding: 6px 10px; font-size: 10.5px; font-weight: 600; margin-bottom: 8px; text-align: center; }
+  .node.os { border-color: #e0972b; }
+  .arrow-down { text-align: center; color: #2a5bd7; font-size: 12px; margin: 2px 0; }
+  .steps { margin-top: 14px; font-size: 10.5px; }
+  .steps div { margin: 4px 0; }
+
+  table.crit { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 11px; }
+  table.crit td { border: 1px solid #d7deea; padding: 6px 8px; vertical-align: top; }
+  table.crit td:first-child { width: 40%; }
+
+  .worksplit { display: flex; gap: 14px; margin: 10px 0; }
+  .work { flex: 1; border: 1px solid #d7deea; border-radius: 8px; padding: 10px 12px; }
+  .work h4 { margin: 0 0 8px; font-size: 12px; color: #17233a; }
+  .work.os { background: #fff8ee; border-color: #e0972b; }
+  .work.app { background: #f1f6ff; border-color: #2a5bd7; }
+  .work ol { margin: 0 0 0 16px; padding: 0; }
+  .work li { margin: 4px 0; font-size: 10.5px; }
+
+  .footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #d7deea; font-size: 10px; color: #8a95a5; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>OneStream Connection via Business Rules + Documents Library</h1>
+  <p class="sub">Finalized implementation plan for the chosen integration combination</p>
+  <div class="meta">
+    <span><strong>Project:</strong> dimbuilder (OneStream XF Dimension Builder)</span>
+    <span><strong>Date:</strong> August 20, 2026</span>
+    <span><strong>Status:</strong> Decided &mdash; ready to sequence</span>
+  </div>
+</div>
+
+<h2>1. Decision summary</h2>
+<ul>
+  <li><strong>Processing:</strong> Custom OneStream Business Rules + a custom Data Management Sequence &mdash; no ACM dependency.</li>
+  <li><strong>Transport:</strong> OneStream Documents library &mdash; files live inside OneStream itself, no external file share/SFTP/cloud storage needed.</li>
+  <li><strong>Trigger:</strong> On-demand REST trigger now, scheduled sync later via the existing dormant <code>jobScheduler</code>.</li>
+</ul>
+<p>This is the cleanest combination from the app's side because everything happens through the REST auth chain and <code>ExecuteSequence</code> &mdash; there is no separate network path to configure. The tradeoff: all metadata-processing logic (reading the XML, diffing, creating/updating members and relationships, writing the extract back to Documents) has to be built as OneStream Business Rules &mdash; real development work on the OneStream side that this app's code cannot do.</p>
+
+<h2>2. Architecture</h2>
+<div class="diagram">
+  <div class="col2">
+    <div class="side">
+      <div class="side-title">dimbuilder (this app)</div>
+      <div class="node">Environments UI</div>
+      <div class="node">OneStream Connector</div>
+      <div class="node">Secret Vault</div>
+      <div class="node">xmlExport / xmlImport</div>
+    </div>
+    <div class="side">
+      <div class="side-title">OneStream</div>
+      <div class="node os">Authentication / Logon</div>
+      <div class="node os">Application / OpenApplication</div>
+      <div class="node os">DataManagement / ExecuteSequence</div>
+      <div class="node os">Custom Business Rules</div>
+      <div class="node os">Documents Library</div>
+    </div>
+  </div>
+  <div class="steps">
+    <div><strong>Push:</strong> build XML &rarr; write as a Document &rarr; Logon &rarr; OpenApplication &rarr; ExecuteSequence(loadSequenceName) &rarr; poll status &rarr; Business Rule reads Document, diffs, applies changes &rarr; record deployment result.</div>
+    <div><strong>Pull:</strong> Logon &rarr; OpenApplication &rarr; ExecuteSequence(extractSequenceName) &rarr; Business Rule writes current state as a Document &rarr; poll status &rarr; app reads Document &rarr; parseOneStreamXml &rarr; preview/commit into a project.</div>
+  </div>
+</div>
+
+<h2>3. Two-sided work breakdown</h2>
+<div class="worksplit">
+  <div class="work os">
+    <h4>OneStream side (needs a Business Rules developer)</h4>
+    <ol>
+      <li><strong>Load Business Rule + DM Sequence:</strong> reads the XML Document, parses it, calls <code>BRApi.Metadata</code> to create/update members and relationships per dimension type. Should return a structured diff/result, not just true/false.</li>
+      <li><strong>Extract Business Rule + DM Sequence:</strong> reads current members/relationships via <code>BRApi.Metadata</code>, builds matching XML, writes it to Documents.</li>
+      <li><strong>Documents folder convention:</strong> fixed path/naming both sides agree on, e.g. <code>/Integrations/dimbuilder/push/{environmentId}/{timestamp}.xml</code> and the pull equivalent.</li>
+      <li><strong>Service account/role:</strong> scoped to open the application and execute these two sequences only &mdash; avoid Administrator-level access.</li>
+      <li><strong>Auth provider setup:</strong> PAT (OneStream Cloud) or Azure AD/Okta/PingFederate app registration (self-hosted).</li>
+      <li><strong>Sandbox/non-prod app</strong> for testing before production metadata is touched.</li>
+    </ol>
+  </div>
+  <div class="work app">
+    <h4>App side (this plan's scope)</h4>
+    <ol>
+      <li>Secret vault + encrypted environment credentials (do first, no OneStream dependency).</li>
+      <li>Auth chain: Logon &rarr; OpenApplication SI chaining, pluggable token source, caching/expiry.</li>
+      <li><code>DocumentsTransport</code> client &mdash; shape depends on the open item in Section 5.</li>
+      <li><code>OneStreamProcessing</code> trigger: ExecuteSequence with configurable sequence names + status polling.</li>
+      <li>Wire pull &rarr; parseOneStreamXmlFromStream &rarr; preview/commit into a project.</li>
+      <li>Dry-run for push: diff outgoing XML against last pulled OneStream state, in-app, before triggering load.</li>
+      <li>Scheduled sync: start the dormant jobScheduler, add sync_pull alongside sync_push.</li>
+      <li>Environments UI: configure auth mode, Document paths, sequence names; run test-connection/pull/push; show history.</li>
+    </ol>
+  </div>
+</div>
+
+<h2>4. Sequencing</h2>
+<ol>
+  <li>Security foundation (secret vault + encryption) &mdash; no OneStream dependency, start immediately.</li>
+  <li>Auth chain (Logon/OpenApplication) against a sandbox app.</li>
+  <li>In parallel: hand off the Business Rules + Documents convention spec to your OneStream developer/partner.</li>
+  <li>Once Business Rules exist in sandbox: build DocumentsTransport and OneStreamProcessing against them, confirming the exact call shape.</li>
+  <li>Wire pull &rarr; preview &rarr; commit; add push dry-run.</li>
+  <li>Scheduled sync + Environments UI polish.</li>
+  <li>Test end-to-end in sandbox, then promote to production OneStream app.</li>
+</ol>
+
+<h2>5. Open item requiring OneStream-side confirmation</h2>
+<div class="callout warn">
+  <strong>Not yet confirmed:</strong> the public OneStream REST API reference (Authentication / Application / DataManagement / DataProvider) does not show a dedicated "read/write a Document" endpoint. Writing/reading a Document may only be reachable from <em>inside</em> a Business Rule (via ExecuteStep/ExecuteSequence passing file content as a parameter), not as a direct REST call from our app. This must be the first design conversation with whoever builds the Business Rules &mdash; it determines whether <code>DocumentsTransport</code> calls a REST endpoint directly or always routes through an ExecuteStep/ExecuteSequence wrapper.
+</div>
+
+<h2>6. Verification</h2>
+<ul>
+  <li>Unit test DocumentsTransport/OneStreamProcessing against a mock double before any real OneStream call.</li>
+  <li>Integration test the full push/pull loop against the sandbox OneStream app once Business Rules are deployed there.</li>
+  <li>Confirm the Business Rules' diff/error output surfaces usefully in deployment records (not just success/failure).</li>
+  <li>Confirm no secrets appear in logs, error messages, or API responses.</li>
+  <li>Manual acceptance test: push a small test dimension change, verify it in OneStream; pull it back and verify the parsed result matches.</li>
+</ul>
+
+<h2>7. Critical files</h2>
+<table class="crit">
+  <tr><td><code>src/server/connectors/onestream/documentsTransport.ts</code> (new)</td><td>Documents library read/write client &mdash; shape pending OneStream-side confirmation.</td></tr>
+  <tr><td><code>src/server/connectors/onestream/processing/executeSequence.ts</code> (new)</td><td>ExecuteSequence trigger + status poll, parameterized by sequence names.</td></tr>
+  <tr><td><span class="file">src/server/connectors/onestream/httpClient.ts</span></td><td>Rewrite auth chain (Logon/OpenApplication).</td></tr>
+  <tr><td><span class="file">src/server/routes/environments.ts</span></td><td>Wire pull&rarr;import, dry-run for push, Document paths/sequence names per environment.</td></tr>
+  <tr><td><span class="file">src/server/db/repositories.ts</span></td><td>Secret encryption around the environments repo.</td></tr>
+  <tr><td><span class="file">src/server/scheduler/jobScheduler.ts</span> + <span class="file">src/server/index.ts</span></td><td>Start scheduler, add sync_pull.</td></tr>
+  <tr><td><span class="file">src/shared/xmlExport.ts</span> / <span class="file">src/shared/xmlImport.ts</span></td><td>Unchanged, reused as-is.</td></tr>
+</table>
+
+<div class="callout ok"><strong>Bottom line:</strong> this combination is buildable and avoids any external network/file-share dependency, at the cost of needing custom Business Rules work on the OneStream side before the app-side connector can be finished end-to-end.</div>
+
+<div class="footer">dimbuilder &mdash; OneStream Connection via Business Rules + Documents Library. Generated August 20, 2026.</div>
+
+</body>
+</html>
