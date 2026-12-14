@@ -8,7 +8,9 @@ spec:
       NODE_ENV: "production"
       DATABASE_FILE: "/app/data/app.db"
       METADATA_DIRECTORY: "/app/data/metadata"
-      AUTH_ENABLED: "false"
+      AUTH_ENABLED: "true"
+      AUTH_STRATEGY: "snowflake"
+      APP_ADMINS: "GANIRUDH"
     readinessProbe:
       port: 8787
       path: /api/health

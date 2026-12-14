@@ -11,6 +11,9 @@ import type {
   ValidationIssue,
 } from "../../shared/types";
 import { isPendingApprovalResponse } from "../../shared/workflowTypes";
+import { changeRequestRefOf, PENDING_STATUS_LABELS } from "../../shared/changeRequestTypes";
+
+const QUEUED_MESSAGE = "Saved to your change request — not live until an admin approves it. Submit it from Change Requests.";
 import {
   bulkDeleteMembers,
   bulkDeleteRelationships,
@@ -258,15 +261,30 @@ export function EditableGrid({
           // The server re-checked the dimension (rename or a previously flagged member): reload
           // issues so error badges and the export gate reflect the fix right away.
           if (saved?.issues) onRefresh?.();
+          if (changeRequestRefOf(saved)) {
+            markPending(previousRecord.id, saved.approvalStatus ?? "pending_update");
+            if (sequence === saveSequenceRef.current) setStatus(QUEUED_MESSAGE);
+            confirmedRecordsRef.current.set(previousRecord.id, { ...optimisticRecord, approvalStatus: saved.approvalStatus ?? "pending_update" } as GridRecord);
+            onRefresh?.();
+            return;
+          }
         } else {
           const relationship = optimisticRecord as DimensionRelationshipRecord;
           const parentKey = relationship.parentKey;
           const childKey = relationship.childKey;
-          await patchRelationship(projectId, relationship.id, {
+          const saved = await patchRelationship(projectId, relationship.id, {
             parentKey,
             childKey,
             properties,
           });
+          if (changeRequestRefOf(saved)) {
+            const status = parentKey !== (previousRecord as DimensionRelationshipRecord).parentKey ? "pending_move" : "pending_update";
+            markPending(previousRecord.id, status);
+            if (sequence === saveSequenceRef.current) setStatus(QUEUED_MESSAGE);
+            confirmedRecordsRef.current.set(previousRecord.id, { ...optimisticRecord, approvalStatus: status } as GridRecord);
+            onRefresh?.();
+            return;
+          }
         }
         confirmedRecordsRef.current.set(previousRecord.id, optimisticRecord);
         if (sequence === saveSequenceRef.current) setStatus("Saved");
@@ -324,7 +342,7 @@ export function EditableGrid({
         properties,
       });
       if (isPendingApprovalResponse(created)) {
-        setStatus("Submitted for admin approval - check the Workflows tab for status.");
+        setStatus(QUEUED_MESSAGE);
         return;
       }
       recordsRef.current = [created, ...recordsRef.current];
@@ -332,8 +350,8 @@ export function EditableGrid({
       setRecords((current) => [created, ...current]);
       setSelectedId(created.id);
       setSelectedIds(new Set([created.id]));
-      if (created.approvalStatus === "pending_create") {
-        setStatus("Created in-place (Pending Admin Approval)");
+      if (created.approvalStatus === "pending_create" || changeRequestRefOf(created)) {
+        setStatus(QUEUED_MESSAGE);
       }
     } else {
       const properties = Object.fromEntries(
@@ -345,7 +363,7 @@ export function EditableGrid({
         properties,
       });
       if (isPendingApprovalResponse(created)) {
-        setStatus("Submitted for admin approval - check the Workflows tab for status.");
+        setStatus(QUEUED_MESSAGE);
         return;
       }
       recordsRef.current = [created, ...recordsRef.current];
@@ -353,8 +371,8 @@ export function EditableGrid({
       setRecords((current) => [created, ...current]);
       setSelectedId(created.id);
       setSelectedIds(new Set([created.id]));
-      if (created.approvalStatus === "pending_create") {
-        setStatus("Created in-place (Pending Admin Approval)");
+      if (created.approvalStatus === "pending_create" || changeRequestRefOf(created)) {
+        setStatus(QUEUED_MESSAGE);
       }
     }
     setTotal((current) => current + 1);
@@ -376,7 +394,7 @@ export function EditableGrid({
         },
       });
       if (isPendingApprovalResponse(created)) {
-        setStatus("Submitted for admin approval - check the Workflows tab for status.");
+        setStatus(QUEUED_MESSAGE);
         return;
       }
       recordsRef.current = [created, ...recordsRef.current];
@@ -392,7 +410,7 @@ export function EditableGrid({
         properties: relationship.properties,
       });
       if (isPendingApprovalResponse(created)) {
-        setStatus("Submitted for admin approval - check the Workflows tab for status.");
+        setStatus(QUEUED_MESSAGE);
         return;
       }
       recordsRef.current = [created, ...recordsRef.current];
@@ -408,6 +426,14 @@ export function EditableGrid({
     setSelectedIds(new Set());
     setSelectedId(null);
     selectionAnchorIndexRef.current = null;
+  }
+
+  /** Shows the pending-approval badge on a row a developer just changed. */
+  function markPending(recordId: string, approvalStatus: string) {
+    const mark = (candidate: GridRecord) =>
+      candidate.id === recordId ? ({ ...candidate, approvalStatus } as GridRecord) : candidate;
+    recordsRef.current = recordsRef.current.map(mark);
+    setRecords((current) => current.map(mark));
   }
 
   function toggleRowSelection(
@@ -482,7 +508,7 @@ export function EditableGrid({
       if (kind === "members") {
         if (idsToDelete.length === 1) {
           const result = await deleteMember(projectId, idsToDelete[0]!);
-          if (isPendingApprovalResponse(result) || (result as any)?.approvalStatus === "pending_delete") {
+          if (isPendingApprovalResponse(result) || changeRequestRefOf(result) || (result as any)?.approvalStatus === "pending_delete") {
             isPendingApproval = true;
           }
         } else {
@@ -491,7 +517,7 @@ export function EditableGrid({
             dimension.id,
             idsToDelete,
           );
-          if (isPendingApprovalResponse(result) || (result as any)?.approvalStatus === "pending_delete") {
+          if (isPendingApprovalResponse(result) || changeRequestRefOf(result) || (result as any)?.approvalStatus === "pending_delete") {
             isPendingApproval = true;
           } else {
             setStatus(
@@ -501,7 +527,7 @@ export function EditableGrid({
         }
       } else if (idsToDelete.length === 1) {
         const result = await deleteRelationship(projectId, idsToDelete[0]!);
-        if (isPendingApprovalResponse(result) || (result as any)?.approvalStatus === "pending_delete") {
+        if (isPendingApprovalResponse(result) || changeRequestRefOf(result) || (result as any)?.approvalStatus === "pending_delete") {
           isPendingApproval = true;
         }
       } else {
@@ -510,7 +536,7 @@ export function EditableGrid({
           dimension.id,
           idsToDelete,
         );
-        if (isPendingApprovalResponse(result) || (result as any)?.approvalStatus === "pending_delete") {
+        if (isPendingApprovalResponse(result) || changeRequestRefOf(result) || (result as any)?.approvalStatus === "pending_delete") {
           isPendingApproval = true;
         } else {
           setStatus(`Deleted ${result.relationshipsDeleted} relationships`);
@@ -518,7 +544,7 @@ export function EditableGrid({
       }
 
       if (isPendingApproval) {
-        setStatus("Marked for deletion (Pending Admin Approval)");
+        setStatus("Marked for deletion in your change request — removed only when an admin approves it.");
         const deleteSet = new Set(idsToDelete);
         setRecords((current) =>
           current.map((record) =>
@@ -703,16 +729,9 @@ export function EditableGrid({
               const approvalStatus = (record as DimensionMemberRecord | DimensionRelationshipRecord).approvalStatus;
               const isPending = Boolean(approvalStatus && approvalStatus !== "approved");
               const rowIssues = issues.filter((i) => i.entityId === record.id);
-              const pendingBadgeText =
-                approvalStatus === "pending_create"
-                  ? "Pending Create"
-                  : approvalStatus === "pending_move"
-                  ? "Pending Move"
-                  : approvalStatus === "pending_delete"
-                  ? "Pending Delete"
-                  : "Pending Approval";
+              const pendingBadgeText = (approvalStatus && PENDING_STATUS_LABELS[approvalStatus]) || "Pending Approval";
               const rowTooltip = [
-                isPending ? `[APPROVAL NEEDED] ${pendingBadgeText}` : null,
+                isPending ? `[AWAITING ADMIN APPROVAL] ${pendingBadgeText}` : null,
                 ...rowIssues.map((i) => `[${i.severity.toUpperCase()}] ${i.code}: ${i.message}`)
               ].filter(Boolean).join("\n") || undefined;
 

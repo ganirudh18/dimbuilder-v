@@ -19,6 +19,7 @@ import {
   sendExportGuardError,
   sendExportLimitError
 } from "../exportGuards";
+import { toApprovedRows } from "../approval/changeRequestService";
 
 export function createExportRouter(repos: Repositories, config: AppConfig): Router {
   mkdirSync(config.paths.exportsDirectory, { recursive: true });
@@ -39,7 +40,8 @@ export function createExportRouter(repos: Repositories, config: AppConfig): Rout
         await assertProjectExportWithinMemberLimit(repos, projectId, "xml", config);
       }
 
-      const snapshot = await readSnapshot(repos, projectId, dimensionId);
+      // Downloads carry approved metadata only; the in-app preview shows the working copy.
+      const snapshot = await readSnapshot(repos, projectId, dimensionId, { includePending: previewOnly || isTruthyFlag(req.query.includePending) });
       if (!snapshot) return res.status(404).json({ error: "project not found" });
       if (!previewOnly) {
         if (dimensionId) {
@@ -88,7 +90,7 @@ export function createExportRouter(repos: Repositories, config: AppConfig): Rout
 
   router.get("/:projectId/json", async (req, res) => {
     if (!config.export.json.enabled) return disabledFormat(res, "JSON");
-    const snapshot = await readSnapshot(repos, req.params.projectId);
+    const snapshot = await readSnapshot(repos, req.params.projectId, undefined, { includePending: isTruthyFlag(req.query.includePending) });
     if (!snapshot) return res.status(404).json({ error: "project not found" });
     if (!await guardExportRequest(req.query as Record<string, unknown>, res, repos, config, snapshot.project.id, "json")) return;
     res.type("application/json").send(exportJsonBackup({ ...snapshot, importSummary: emptyImportSummary() }));
@@ -96,7 +98,7 @@ export function createExportRouter(repos: Repositories, config: AppConfig): Rout
 
   router.get("/:projectId/members.csv", async (req, res) => {
     if (!config.export.csv.enabled) return disabledFormat(res, "CSV");
-    const snapshot = await readSnapshot(repos, req.params.projectId);
+    const snapshot = await readSnapshot(repos, req.params.projectId, undefined, { includePending: isTruthyFlag(req.query.includePending) });
     if (!snapshot) return res.status(404).json({ error: "project not found" });
     if (!await guardExportRequest(req.query as Record<string, unknown>, res, repos, config, snapshot.project.id, "members.csv")) return;
     res.type("text/csv").send(exportMembersCsv(snapshot.members));
@@ -104,7 +106,7 @@ export function createExportRouter(repos: Repositories, config: AppConfig): Rout
 
   router.get("/:projectId/relationships.csv", async (req, res) => {
     if (!config.export.csv.enabled) return disabledFormat(res, "CSV");
-    const snapshot = await readSnapshot(repos, req.params.projectId);
+    const snapshot = await readSnapshot(repos, req.params.projectId, undefined, { includePending: isTruthyFlag(req.query.includePending) });
     if (!snapshot) return res.status(404).json({ error: "project not found" });
     if (!await guardExportRequest(req.query as Record<string, unknown>, res, repos, config, snapshot.project.id, "relationships.csv")) return;
     res.type("text/csv").send(exportRelationshipsCsv(snapshot.relationships));
@@ -113,7 +115,7 @@ export function createExportRouter(repos: Repositories, config: AppConfig): Rout
   router.get("/:projectId/xlsx", async (req, res, next) => {
     try {
       if (!config.export.xlsx.enabled) return disabledFormat(res, "XLSX");
-      const snapshot = await readSnapshot(repos, req.params.projectId);
+      const snapshot = await readSnapshot(repos, req.params.projectId, undefined, { includePending: isTruthyFlag(req.query.includePending) });
       if (!snapshot) return res.status(404).json({ error: "project not found" });
       if (!await guardExportRequest(req.query as Record<string, unknown>, res, repos, config, snapshot.project.id, "xlsx")) return;
       const buffer = await exportWorkbookBuffer(snapshot.dimensions, snapshot.members, snapshot.relationships, { creator: config.export.xlsx.creator });
@@ -147,24 +149,38 @@ function disabledFormat(res: import("express").Response, format: string) {
   return res.status(404).json({ error: `${format} export is disabled` });
 }
 
-async function readSnapshot(repos: Repositories, projectId: string, dimensionId?: string) {
+/**
+ * Export snapshot. Unless includePending is set, rows with a pending (unapproved) change are
+ * replaced by their approved version so developer edits never leave the app before approval.
+ */
+async function readSnapshot(repos: Repositories, projectId: string, dimensionId?: string, options: { includePending?: boolean } = {}) {
   const project = await repos.projects.get(projectId);
   if (!project) return null;
   if (dimensionId) {
     const dimensions = (await repos.dimensions.listByProject(project.id)).filter((dimension) => dimension.id === dimensionId);
+    const liveMembers = dimensions.length ? await repos.members.listAllByDimension(dimensionId) : [];
+    const liveRelationships = dimensions.length ? await repos.relationships.listAllByDimension(dimensionId) : [];
+    const rows = options.includePending
+      ? { members: liveMembers, relationships: liveRelationships }
+      : await toApprovedRows(repos, { dimensionIds: [dimensionId] }, liveMembers, liveRelationships);
     return {
       project,
       dimensions,
-      members: dimensions.length ? await repos.members.listAllByDimension(dimensionId) : [],
-      relationships: dimensions.length ? await repos.relationships.listAllByDimension(dimensionId) : [],
+      members: rows.members,
+      relationships: rows.relationships,
       varyingPropertyValues: await repos.varyingProperties.listVaryingPropertyValues(project.id)
     };
   }
+  const liveMembers = await repos.members.listByProject(project.id);
+  const liveRelationships = await repos.relationships.listByProject(project.id);
+  const rows = options.includePending
+    ? { members: liveMembers, relationships: liveRelationships }
+    : await toApprovedRows(repos, { projectId: project.id }, liveMembers, liveRelationships);
   return {
     project,
     dimensions: await repos.dimensions.listByProject(project.id),
-    members: await repos.members.listByProject(project.id),
-    relationships: await repos.relationships.listByProject(project.id),
+    members: rows.members,
+    relationships: rows.relationships,
     varyingPropertyValues: await repos.varyingProperties.listVaryingPropertyValues(project.id)
   };
 }

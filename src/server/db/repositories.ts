@@ -18,6 +18,8 @@ import type { AppDatabase } from "./database";
 import { isAppDatabase } from "./database";
 import type { DbClient } from "./dbClient";
 import { appDatabaseAsDbClient } from "./migrations";
+import { createChangeRequestRepository } from "./changeRequestRepository";
+import { currentUserId } from "../requestContext";
 import { normalizeBoolean, normalizeWriteResult } from "./migrationUtils";
 import { decryptSecret, encryptSecret } from "../security/secretVault";
 import { booleanValue, upsertSql, type SqlDialect } from "./sql";
@@ -130,6 +132,7 @@ import type {
   DimensionRecord,
   DimensionRelationshipRecord,
   DimensionType,
+  EntityApprovalStatus,
   MemberSearchResult,
   RelationshipSearchResult,
   MetadataDiffItemRecord,
@@ -256,6 +259,7 @@ function buildRepositories(dbOrClient: AppDatabase | DbClient) {
         return fn(txRepos);
       });
     },
+    changeRequests: createChangeRequestRepository(client),
     projects: {
       async create(input: CreateProjectInput): Promise<ProjectRecord> {
         const createdAt = now();
@@ -724,6 +728,49 @@ function buildRepositories(dbOrClient: AppDatabase | DbClient) {
           ORDER BY row_order
         `, [dimensionId, ...ids, activeMembers]);
         return rows.map(mapMember);
+      },
+      // --- Raw row access for maker-checker snapshots (includes soft-deleted rows) ---
+      async listAnyByIds(ids: string[]): Promise<DimensionMemberRecord[]> {
+        return queryInChunks(ids, async (batch) => (await client.query<Record<string, unknown>>(
+          `SELECT * FROM dimension_members WHERE id IN (${batch.map(() => "?").join(", ")})`, batch
+        )).map(mapMember));
+      },
+      async listAnyByDimension(dimensionId: string): Promise<DimensionMemberRecord[]> {
+        return (await client.query<Record<string, unknown>>(
+          "SELECT * FROM dimension_members WHERE dimension_id = ? ORDER BY row_order", [dimensionId]
+        )).map(mapMember);
+      },
+      async listAnyByKeys(dimensionId: string, memberKeys: string[]): Promise<DimensionMemberRecord[]> {
+        return queryInChunks(memberKeys, async (batch) => (await client.query<Record<string, unknown>>(
+          `SELECT * FROM dimension_members WHERE dimension_id = ? AND member_key IN (${batch.map(() => "?").join(", ")})`,
+          [dimensionId, ...batch]
+        )).map(mapMember));
+      },
+      async listCreatedSince(dimensionIds: string[], since: string): Promise<DimensionMemberRecord[]> {
+        return queryInChunks(dimensionIds, async (batch) => (await client.query<Record<string, unknown>>(
+          `SELECT * FROM dimension_members WHERE dimension_id IN (${batch.map(() => "?").join(", ")}) AND created_at >= ?`,
+          [...batch, since]
+        )).map(mapMember));
+      },
+      /** Writes rows back exactly as given (same ids), replacing any current row with that id. */
+      async replaceRows(records: DimensionMemberRecord[]): Promise<void> {
+        if (records.length === 0) return;
+        await client.transaction(async (tx) => {
+          await queryInChunks(records.map((record) => record.id), async (batch) => {
+            await tx.exec(`DELETE FROM dimension_members WHERE id IN (${batch.map(() => "?").join(", ")})`, batch);
+            return [];
+          });
+          await bulkInsertMembers(tx, records);
+        });
+      },
+      async setApprovalStatusMany(ids: string[], status: EntityApprovalStatus): Promise<void> {
+        await queryInChunks(ids, async (batch) => {
+          await client.exec(
+            `UPDATE dimension_members SET approval_status = ? WHERE id IN (${batch.map(() => "?").join(", ")})`,
+            [status, ...batch]
+          );
+          return [];
+        });
       }
     },
     relationships: {
@@ -960,6 +1007,47 @@ function buildRepositories(dbOrClient: AppDatabase | DbClient) {
        */
       async renameKeyReferences(dimensionId: string, oldKey: string, newKey: string): Promise<number> {
         return client.transaction((tx) => renameMemberKeyReferences(tx, dimensionId, oldKey, newKey));
+      },
+      // --- Raw row access for maker-checker snapshots ---
+      async listAnyByIds(ids: string[]): Promise<DimensionRelationshipRecord[]> {
+        return queryInChunks(ids, async (batch) => (await client.query<Record<string, unknown>>(
+          `SELECT * FROM dimension_relationships WHERE id IN (${batch.map(() => "?").join(", ")})`, batch
+        )).map(mapRelationship));
+      },
+      async listByMemberKeys(dimensionId: string, memberKeys: string[]): Promise<DimensionRelationshipRecord[]> {
+        return queryInChunks(memberKeys, async (batch) => {
+          const placeholders = batch.map(() => "?").join(", ");
+          return (await client.query<Record<string, unknown>>(
+            `SELECT * FROM dimension_relationships WHERE dimension_id = ? AND (parent_key IN (${placeholders}) OR child_key IN (${placeholders}))`,
+            [dimensionId, ...batch, ...batch]
+          )).map(mapRelationship);
+        });
+      },
+      async listCreatedSince(dimensionIds: string[], since: string): Promise<DimensionRelationshipRecord[]> {
+        return queryInChunks(dimensionIds, async (batch) => (await client.query<Record<string, unknown>>(
+          `SELECT * FROM dimension_relationships WHERE dimension_id IN (${batch.map(() => "?").join(", ")}) AND created_at >= ?`,
+          [...batch, since]
+        )).map(mapRelationship));
+      },
+      /** Writes rows back exactly as given (same ids), replacing any current row with that id. */
+      async replaceRows(records: DimensionRelationshipRecord[]): Promise<void> {
+        if (records.length === 0) return;
+        await client.transaction(async (tx) => {
+          await queryInChunks(records.map((record) => record.id), async (batch) => {
+            await tx.exec(`DELETE FROM dimension_relationships WHERE id IN (${batch.map(() => "?").join(", ")})`, batch);
+            return [];
+          });
+          await bulkInsertRelationships(tx, records);
+        });
+      },
+      async setApprovalStatusMany(ids: string[], status: EntityApprovalStatus): Promise<void> {
+        await queryInChunks(ids, async (batch) => {
+          await client.exec(
+            `UPDATE dimension_relationships SET approval_status = ? WHERE id IN (${batch.map(() => "?").join(", ")})`,
+            [status, ...batch]
+          );
+          return [];
+        });
       }
     },
     varyingProperties: {
@@ -1353,7 +1441,7 @@ function buildRepositories(dbOrClient: AppDatabase | DbClient) {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [nanoid(),
           input.projectId,
-          input.userId ?? "local-admin",
+          input.userId ?? currentUserId(),
           input.action,
           input.entityType,
           input.entityId,
@@ -1407,7 +1495,7 @@ function buildRepositories(dbOrClient: AppDatabase | DbClient) {
         await client.exec(`
           INSERT INTO project_snapshots (id, project_id, name, description, snapshot_json, created_by, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?)
-        `, [id, input.projectId, input.name, input.description, JSON.stringify(input.snapshot), input.createdBy ?? "local-admin", now()]);
+        `, [id, input.projectId, input.name, input.description, JSON.stringify(input.snapshot), input.createdBy ?? currentUserId(), now()]);
         return id;
       },
       async listByProject(projectId: string): Promise<ProjectSnapshotSummaryRecord[]>{
@@ -1721,7 +1809,7 @@ function buildRepositories(dbOrClient: AppDatabase | DbClient) {
             input.description ?? "",
             input.status ?? "draft",
             input.targetEnvironment ?? "",
-            input.createdBy ?? "local-admin",
+            input.createdBy ?? currentUserId(),
             timestamp,
             timestamp]);
 
@@ -1809,7 +1897,7 @@ function buildRepositories(dbOrClient: AppDatabase | DbClient) {
           changeSetId,
           action: input.action,
           comment: input.comment ?? "",
-          createdBy: input.createdBy ?? "local-admin",
+          createdBy: input.createdBy ?? currentUserId(),
           createdAt: now()
         };
         await client.exec(`
@@ -3531,6 +3619,16 @@ async function renameMemberKeyReferences(client: DbClient, dimensionId: string, 
 export type Repositories = ReturnType<typeof buildRepositories>;
 
 const BULK_INSERT_BATCH_SIZE = 500;
+
+/** Runs an IN (...) query in batches so long id lists stay under bind-parameter limits. */
+async function queryInChunks<T>(values: string[], run: (batch: string[]) => Promise<T[]>, size = 400): Promise<T[]> {
+  const unique = [...new Set(values)];
+  const out: T[] = [];
+  for (let i = 0; i < unique.length; i += size) {
+    out.push(...await run(unique.slice(i, i + size)));
+  }
+  return out;
+}
 
 const MEMBER_INSERT_COLUMNS = [
   "id", "dimension_id", "member_key", "description", "properties_json", "row_order",

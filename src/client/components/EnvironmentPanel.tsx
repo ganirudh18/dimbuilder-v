@@ -38,7 +38,7 @@ import {
   waitForOneStreamJob,
   type OneStreamSyncSchedule
 } from "../api/environments";
-import { fetchDimensions } from "../api/client";
+import { fetchChangeRequestOverview, fetchDimensions, fetchPendingRows } from "../api/client";
 import { ActionButton, Panel, StatusBadge } from "./ui";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -227,6 +227,24 @@ export function EnvironmentPanel({ projectId }: { projectId?: string }) {
   const [schedules, setSchedules] = useState<Record<string, OneStreamSyncSchedule[]>>({});
   const [scheduleCron, setScheduleCron] = useState("*/5 * * * *");
   const [scheduleApply, setScheduleApply] = useState(false);
+  /** Maker-checker: pending developer changes (never exported) and requests waiting for review. */
+  const [approvalNotice, setApprovalNotice] = useState<{ pendingRows: number; awaitingReview: number } | null>(null);
+
+  useEffect(() => {
+    if (!projectId) {
+      setApprovalNotice(null);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([fetchPendingRows({ projectId }), fetchChangeRequestOverview(projectId)])
+      .then(([rows, overview]) => {
+        if (!cancelled) setApprovalNotice({ pendingRows: rows.length, awaitingReview: overview.awaitingReview });
+      })
+      .catch(() => {
+        if (!cancelled) setApprovalNotice(null);
+      });
+    return () => { cancelled = true; };
+  }, [projectId, deployJob?.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -496,6 +514,13 @@ export function EnvironmentPanel({ projectId }: { projectId?: string }) {
         </div>
 
         {status && <div className="modal-status" style={{ marginBottom: 12 }}>{status}</div>}
+        {approvalNotice && (approvalNotice.pendingRows > 0 || approvalNotice.awaitingReview > 0) && (
+          <div className="cr-banner" role="status">
+            Only approved metadata is exported.
+            {approvalNotice.pendingRows > 0 && ` ${approvalNotice.pendingRows} pending developer change(s) will be left out (their original values are sent).`}
+            {approvalNotice.awaitingReview > 0 && ` ${approvalNotice.awaitingReview} change request(s) are waiting for your review - decide them before committing to OneStream.`}
+          </div>
+        )}
 
         {showForm && (
           <div className="admin-form-card">

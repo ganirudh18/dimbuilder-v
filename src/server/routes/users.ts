@@ -5,6 +5,7 @@ import type { SystemRole } from "../../shared/authTypes";
 import { SYSTEM_ROLES } from "../../shared/authTypes";
 import type { Repositories, UserRow } from "../db/repositories";
 import { hashPassword } from "../auth/passwords";
+import { invalidateSnowflakeIdentityCache } from "../auth/snowflakeIngress";
 
 // --- Zod Schemas ---
 
@@ -116,6 +117,7 @@ export function createUserRouter(repos: Repositories): Router {
         role,
         isActive: isActive !== undefined ? (isActive ? 1 : 0) : undefined
       });
+      invalidateSnowflakeIdentityCache(id);
 
       const updated = await repos.users.findUserById(id);
       if (!updated) {
@@ -146,6 +148,7 @@ export function createUserRouter(repos: Repositories): Router {
 
       await repos.users.updateUser(id, { isActive: 0 });
       await repos.sessions.deleteSessionsByUserId(id);
+      invalidateSnowflakeIdentityCache(id);
 
       return res.status(204).send();
     } catch (error) {

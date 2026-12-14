@@ -15,7 +15,11 @@ spec:
       METADATA_DIRECTORY: "/app/data/metadata"
       # Uploads must not go to the stage volume (/app/data): a file written there cannot be read back immediately.
       UPLOADS_DIRECTORY: "/scratch/uploads"
-      AUTH_ENABLED: "false"
+      # Maker-checker: identify users from the Snowflake ingress header (Sf-Context-Current-User).
+      # APP_ADMINS are checkers (approve changes, export to OneStream); everyone else is a developer.
+      AUTH_ENABLED: "true"
+      AUTH_STRATEGY: "snowflake"
+      APP_ADMINS: "GANIRUDH"
     secrets:
     # Master key for encrypting stored OneStream PATs (created by 03_onestream_egress.sql).
     - snowflakeSecret:

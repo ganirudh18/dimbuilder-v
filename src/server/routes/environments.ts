@@ -14,6 +14,7 @@ import { refreshSyncStatus, getSyncStatusSummary } from "../environments/syncSta
 import { createJob, findJob, getJob, getJobPayload, listEnvironmentJobs, requestCancel, resumeJob, runJob, setJobPayload } from "../environments/oneStreamJobs";
 import { initOneStreamBulk, startBulkExport, startBulkPull, startSync } from "../environments/oneStreamBulk";
 import { sendExportLimitError } from "../exportGuards";
+import { loadApprovedProjectRows } from "../approval/changeRequestService";
 import type { Environment, OneStreamDeployJobResult, OneStreamLoadMode, OneStreamPullJobResult } from "../../shared/environmentTypes";
 
 // Admin-entered URLs are fetched server-side, so real OneStream environments must use absolute
@@ -181,8 +182,9 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
       await assertProjectExportWithinMemberLimit(repos, projectId, "environment-xml", config);
     }
 
-    const members = await repos.members.listByProject(projectId);
-    const relationships = await repos.relationships.listByProject(projectId);
+    // Only approved metadata goes to OneStream: pending developer changes are replaced by their
+    // original values (pending additions are left out entirely).
+    const { members, relationships, pendingCount } = await loadApprovedProjectRows(repos, projectId);
     const varyingPropertyValues = await repos.varyingProperties.listVaryingPropertyValues(projectId);
     const xml = exportProjectXml(
       { project, dimensions: filteredDimensions, members, relationships, varyingPropertyValues },
@@ -199,8 +201,35 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
       xml,
       dimensionTypes: filteredDimensions.map(d => d.dimensionType),
       memberCount: members.filter(m => selectedIds.has(m.dimensionId)).length,
-      relationshipCount: relationships.filter(r => selectedIds.has(r.dimensionId)).length
+      relationshipCount: relationships.filter(r => selectedIds.has(r.dimensionId)).length,
+      pendingChangesExcluded: pendingCount
     } as const;
+  }
+
+  /** Pulling OneStream data into a project overwrites its rows; pending developer changes must be decided first. */
+  async function sendPendingConflict(res: import("express").Response, projectId: string): Promise<boolean> {
+    const pending = await repos.changeRequests.listPendingRowsForProject(projectId);
+    if (pending.length === 0) return false;
+    res.status(409).json({
+      error: `This project has ${pending.length} pending change(s) awaiting approval. Approve or decline them before pulling from OneStream.`,
+      code: "PENDING_APPROVAL"
+    });
+    return true;
+  }
+
+  /**
+   * workflows.requireApprovalForDeploy: committing to OneStream waits until every submitted developer
+   * change request for the project has been decided (validate-only runs are always allowed).
+   */
+  async function sendUndecidedRequests(res: import("express").Response, projectId: string, mode: string | undefined): Promise<boolean> {
+    if (mode === "validate" || !config.workflows?.requireApprovalForDeploy) return false;
+    const submitted = await repos.changeRequests.listRequests({ projectId, statuses: ["submitted"] });
+    if (submitted.length === 0) return false;
+    res.status(409).json({
+      error: `${submitted.length} change request(s) for this project are waiting for approval. Approve or decline them before committing to OneStream.`,
+      code: "CHANGE_REQUESTS_PENDING"
+    });
+    return true;
   }
 
   function previewParsedXml(env: Environment, xml: string, createdBy: string) {
@@ -335,6 +364,7 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
       const parsed = deploySchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Validation failed", details: parsed.error.issues });
       const mode: OneStreamLoadMode = parsed.data.mode ?? "validate";
+      if (await sendUndecidedRequests(res, parsed.data.projectId, mode)) return;
       const payload = await buildDeployPayload(parsed.data);
       if ("error" in payload && payload.error) return res.status(payload.error.status).json({ error: payload.error.message });
       const { xml, dimensionTypes } = payload as Exclude<typeof payload, { error: unknown }>;
@@ -430,6 +460,7 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
     const parsed = bulkPullSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: "Validation failed", details: parsed.error.issues });
     if (parsed.data.projectId && !(await repos.projects.get(parsed.data.projectId))) return res.status(404).json({ error: "Project not found" });
+    if (parsed.data.projectId && await sendPendingConflict(res, parsed.data.projectId)) return;
     try {
       res.status(202).json(await startBulkPull(repos, config, req.params.id, parsed.data, req.user?.id ?? "system"));
     } catch (err) {
@@ -441,6 +472,7 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
     const parsed = bulkExportSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: "Validation failed", details: parsed.error.issues });
     if (!(await repos.projects.get(parsed.data.projectId))) return res.status(404).json({ error: "Project not found" });
+    if (await sendUndecidedRequests(res, parsed.data.projectId, parsed.data.mode)) return;
     try {
       res.status(202).json(await startBulkExport(repos, config, req.params.id, parsed.data, req.user?.id ?? "system"));
     } catch (err) {
@@ -452,6 +484,7 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
     const parsed = syncSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: "Validation failed", details: parsed.error.issues });
     if (parsed.data.apply && !parsed.data.projectId) return res.status(400).json({ error: "projectId is required when apply is true" });
+    if (parsed.data.apply && parsed.data.projectId && await sendPendingConflict(res, parsed.data.projectId)) return;
     try {
       res.status(202).json(await startSync(repos, config, req.params.id, parsed.data, req.user?.id ?? "system"));
     } catch (err) {
@@ -519,6 +552,7 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
       xml = getJobPayload(jobId) ?? undefined;
     }
     if (!xml) return res.status(400).json({ error: "jobId (from /pull-jobs) or xml is required" });
+    if (projectId && await sendPendingConflict(res, projectId)) return;
     try {
       const parsed = parseOneStreamXml(xml, {
         projectName: env.appName || env.name,
@@ -556,6 +590,7 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
     const { projectId, changeSetId, dimensionIds, comment } = parsed.data;
     const project = await repos.projects.get(projectId);
     if (!project) return res.status(404).json({ error: "Project not found" });
+    if (!isPreview && await sendUndecidedRequests(res, projectId, parsed.data.mode ?? "commit")) return;
 
     // Build snapshot and export XML
     const dimensions = await repos.dimensions.listByProject(projectId);
@@ -575,8 +610,7 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
       await assertProjectExportWithinMemberLimit(repos, projectId, "environment-xml", config);
     }
 
-    const members = await repos.members.listByProject(projectId);
-    const relationships = await repos.relationships.listByProject(projectId);
+    const { members, relationships, pendingCount } = await loadApprovedProjectRows(repos, projectId);
     const varyingPropertyValues = await repos.varyingProperties.listVaryingPropertyValues(projectId);
 
     const xml = exportProjectXml(
@@ -598,7 +632,8 @@ export function createEnvironmentRouter(repos: Repositories, config: AppConfig):
         xml,
         dimensionTypes,
         memberCount: members.length,
-        relationshipCount: relationships.length
+        relationshipCount: relationships.length,
+        pendingChangesExcluded: pendingCount
       });
     }
 

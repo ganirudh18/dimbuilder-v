@@ -5,6 +5,7 @@ import type { JobContext, JobProgress } from "../../../environments/oneStreamJob
 import { DEFAULT_EXPORT_BATCH_SIZE, escapeXmlAttr, fetchFingerprints } from "./common";
 import type { MemberFingerprint, OneStreamBulkTransport } from "./types";
 import { captureBaseline } from "./bulkSync";
+import { toApprovedRows } from "../../../approval/changeRequestService";
 
 /**
  * Bulk export to OneStream.
@@ -184,8 +185,10 @@ export function createBulkExportHandler(
     const plans: DimensionPlan[] = [];
     for (const [index, dimension] of dimensions.entries()) {
       ctx.throwIfCancelled();
-      const members = await loadAll((offset, limit) => repos.members.listByDimension(dimension.id, { offset, limit }));
-      const relationships = await loadAll((offset, limit) => repos.relationships.listByDimension(dimension.id, { offset, limit }));
+      const liveMembers = await loadAll((offset, limit) => repos.members.listByDimension(dimension.id, { offset, limit }));
+      const liveRelationships = await loadAll((offset, limit) => repos.relationships.listByDimension(dimension.id, { offset, limit }));
+      // Pending developer changes never reach OneStream: export the approved version of each row.
+      const { members, relationships } = await toApprovedRows(repos, { dimensionIds: [dimension.id] }, liveMembers, liveRelationships);
       plans.push(planDimension(dimension, members, relationships, fingerprints.get(dimension.dimensionName), params.delta, params.mirror !== false));
       progress(40 + Math.round((10 * (index + 1)) / dimensions.length), 100, `Compared ${index + 1} of ${dimensions.length} dimension(s) with OneStream`);
     }

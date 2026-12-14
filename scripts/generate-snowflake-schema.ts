@@ -75,7 +75,8 @@ const STANDARD_TABLES = new Set([
   "impact_analyses",
   "templates",
   "sync_queue",
-  "onestream_fingerprints"
+  "onestream_fingerprints",
+  "change_request_payloads"
 ]);
 
 const MAX_VARCHAR = 134217728;

@@ -98,3 +98,25 @@ To reach another OneStream host, add it to the network rule:
 `ALTER NETWORK RULE DIMBUILDER_APP.APP.ONESTREAM_EGRESS_RULE SET VALUE_LIST = ('host1:443', 'host2:443');`
 
 OneStream-side setup (one Business Rule + one Data Adapter): `onestream-business-rules/README.md`.
+
+## 7. Maker-checker (developer changes need admin approval)
+
+The service spec sets `AUTH_ENABLED=true`, `AUTH_STRATEGY=snowflake` and `APP_ADMINS=GANIRUDH`.
+
+- Users sign in to the public endpoint with Snowflake. The app reads the Snowflake user name from the
+  `Sf-Context-Current-User` header that SPCS ingress sets (and overwrites if a browser sends it).
+- `APP_ADMINS` (comma-separated Snowflake user names) are admins: their edits apply directly, they
+  approve or decline change requests, and only they can push to OneStream. Everyone else is a developer.
+- A developer's edits are saved into their draft change request and flagged in the hierarchy
+  (Pending Add / Edit / Move / Delete). Imports into an existing project, version/snapshot restores and
+  dimension create/rename/delete are stored and run only when approved.
+- Exports (OneStream deploy and bulk export, file downloads, release packages) contain approved
+  metadata only. With `workflows.requireApprovalForDeploy: true`, a OneStream commit is refused while a
+  submitted change request for the project is still undecided.
+- To add or change admins, edit `APP_ADMINS` and apply the spec with `ALTER SERVICE ... FROM SPECIFICATION`.
+  Other role changes can be made in the app under Users & Roles.
+- Every user needs a role that holds `SERVICE ROLE DIMBUILDER_APP.APP.SR_OS_METADATABUILDER!ALL_ENDPOINTS_USAGE`
+  (see the GRANT examples at the end of `02_service.sql`).
+
+For a local run that behaves the same way: `AUTH_ENABLED=true AUTH_STRATEGY=snowflake DEV_USER=SKAMMILI npm run dev`
+(`DEV_USER` is ignored when `NODE_ENV=production`).

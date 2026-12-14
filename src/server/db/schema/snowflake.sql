@@ -1,8 +1,8 @@
 -- GENERATED FILE - do not edit by hand.
 -- Source: fresh SQLite schema (schema.ts + evolveSchema + all migrations).
 -- Regenerate with: npx tsx scripts/generate-snowflake-schema.ts
--- Tables: 81 (66 hybrid, 15 standard)
--- Foreign keys: 89 total, 62 declared; the rest are enforced by snowflakeClient cascade emulation.
+-- Tables: 85 (69 hybrid, 16 standard)
+-- Foreign keys: 96 total, 68 declared; the rest are enforced by snowflakeClient cascade emulation.
 
 CREATE HYBRID TABLE IF NOT EXISTS projects (
   id VARCHAR NOT NULL,
@@ -170,10 +170,76 @@ CREATE HYBRID TABLE IF NOT EXISTS change_sets (
   created_by VARCHAR NOT NULL,
   created_at VARCHAR NOT NULL,
   updated_at VARCHAR NOT NULL,
+  request_status VARCHAR,
+  submitted_at VARCHAR,
+  decided_by VARCHAR,
+  decided_at VARCHAR,
+  decision_comment VARCHAR,
   PRIMARY KEY (id),
   INDEX idx_change_sets_diff_run (diff_run_id),
   INDEX idx_change_sets_project (project_id, created_at),
   FOREIGN KEY (project_id) REFERENCES projects(id)
+);
+
+CREATE HYBRID TABLE IF NOT EXISTS change_request_items (
+  id VARCHAR NOT NULL,
+  change_set_id VARCHAR NOT NULL,
+  project_id VARCHAR NOT NULL,
+  dimension_id VARCHAR DEFAULT '' NOT NULL,
+  action VARCHAR NOT NULL,
+  label VARCHAR DEFAULT '' NOT NULL,
+  mode VARCHAR DEFAULT 'in_place' NOT NULL,
+  status VARCHAR DEFAULT 'pending' NOT NULL,
+  payload_json VARCHAR DEFAULT '{}' NOT NULL,
+  created_by VARCHAR NOT NULL,
+  created_at VARCHAR NOT NULL,
+  updated_at VARCHAR NOT NULL,
+  decided_by VARCHAR,
+  decided_at VARCHAR,
+  decision_comment VARCHAR DEFAULT '' NOT NULL,
+  PRIMARY KEY (id),
+  INDEX idx_change_request_items_set (change_set_id, status),
+  FOREIGN KEY (project_id) REFERENCES projects(id),
+  FOREIGN KEY (change_set_id) REFERENCES change_sets(id)
+);
+
+CREATE TABLE IF NOT EXISTS change_request_payloads (
+  id VARCHAR(134217728) NOT NULL,
+  item_id VARCHAR(134217728) NOT NULL,
+  data VARCHAR(134217728) NOT NULL,
+  created_at VARCHAR(134217728) NOT NULL,
+  PRIMARY KEY (id)
+);
+
+CREATE HYBRID TABLE IF NOT EXISTS change_request_rows (
+  id VARCHAR NOT NULL,
+  change_set_id VARCHAR NOT NULL,
+  project_id VARCHAR NOT NULL,
+  dimension_id VARCHAR NOT NULL,
+  kind VARCHAR NOT NULL,
+  entity_id VARCHAR NOT NULL,
+  operation VARCHAR NOT NULL,
+  label VARCHAR DEFAULT '' NOT NULL,
+  before_json VARCHAR,
+  status VARCHAR DEFAULT 'pending' NOT NULL,
+  created_by VARCHAR NOT NULL,
+  created_at VARCHAR NOT NULL,
+  updated_at VARCHAR NOT NULL,
+  PRIMARY KEY (id),
+  INDEX idx_change_request_rows_dimension (dimension_id, status),
+  INDEX idx_change_request_rows_entity (entity_id, status),
+  INDEX idx_change_request_rows_set (change_set_id, status),
+  FOREIGN KEY (project_id) REFERENCES projects(id),
+  FOREIGN KEY (change_set_id) REFERENCES change_sets(id)
+);
+
+CREATE HYBRID TABLE IF NOT EXISTS change_request_row_items (
+  row_id VARCHAR NOT NULL,
+  item_id VARCHAR NOT NULL,
+  PRIMARY KEY (row_id, item_id),
+  INDEX idx_change_request_row_items_item (item_id),
+  FOREIGN KEY (item_id) REFERENCES change_request_items(id),
+  FOREIGN KEY (row_id) REFERENCES change_request_rows(id)
 );
 
 CREATE HYBRID TABLE IF NOT EXISTS change_set_approvals (

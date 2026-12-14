@@ -10,6 +10,7 @@ import { createArtifactRouter } from "./routes/artifacts";
 import { createAuthRouter } from "./routes/auth";
 import { createBlueprintRouter } from "./routes/blueprints";
 import { createCertificationRouter } from "./routes/certification";
+import { createChangeRequestRouter } from "./routes/changeRequests";
 import { createConfigRouter } from "./routes/config";
 import { createConnectorRouter, createMappingRouter, createSourceRegistryRouter, createSyncJobRouter, createSyncRunRouter } from "./routes/connectors";
 import { createCrossDimensionRouter } from "./routes/crossDimension";
@@ -75,6 +76,7 @@ export function registerApiRoutes(
   app.use("/api/export", createExportRouter(repos, config));
   app.use("/api/validation", createValidationRouter(repos, config));
   app.use("/api/workflows", createWorkflowRouter(repos, config));
+  app.use("/api/change-requests", createChangeRequestRouter(repos, config));
 
   if (modules.environmentManagement) {
     app.use("/api/environments", requireRole("admin"), createEnvironmentRouter(repos, config));

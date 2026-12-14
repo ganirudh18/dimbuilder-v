@@ -59,11 +59,19 @@ function applyEnvironmentOverrides(config: AppConfig): AppConfig {
     auth: {
       ...config.auth,
       enabled: process.env.AUTH_ENABLED ? process.env.AUTH_ENABLED === "true" : config.auth.enabled,
+      ...(process.env.AUTH_STRATEGY ? { strategy: process.env.AUTH_STRATEGY.trim().toLowerCase() as AppConfig["auth"]["strategy"] } : {}),
+      ...(process.env.APP_ADMINS !== undefined
+        ? { snowflake: { ...config.auth.snowflake, admins: parseList(process.env.APP_ADMINS) } }
+        : {}),
       username: process.env.AUTH_USERNAME ?? config.auth.username,
       password: process.env.AUTH_PASSWORD ?? config.auth.password,
       ...(process.env.JWT_SECRET ? { jwt: { ...config.auth.jwt, secret: process.env.JWT_SECRET } } : {})
     }
   };
+}
+
+function parseList(value: string): string[] {
+  return value.split(",").map(item => item.trim()).filter(Boolean);
 }
 
 function snowflakeOverrides(base: SnowflakeDatabaseConfig | undefined): SnowflakeDatabaseConfig {

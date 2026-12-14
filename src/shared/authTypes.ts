@@ -45,7 +45,7 @@ export interface AuthUser {
   id: string;
   email: string;
   displayName: string;
-  authProvider: "local" | "oidc";
+  authProvider: "local" | "oidc" | "snowflake";
   role: SystemRole;
   isActive: boolean;
   avatarUrl?: string;

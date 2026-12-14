@@ -47,6 +47,34 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [activeAccount, setActiveAccount] = useState<string | null>(null);
 
+  // Snowflake ingress sign-in: identity comes from the Snowflake session, there is no app password.
+  if (authStatus?.strategy === "snowflake") {
+    return (
+      <div className="login-page-container">
+        <div className="login-glow-bg" />
+        <div className="login-wrapper">
+          <div className="login-card-modern">
+            <div className="login-brand-header">
+              <div className="login-logo-pill">
+                <Layers size={22} className="login-logo-icon" />
+                <span>OneStream XF</span>
+              </div>
+              <h1 className="login-title">Dimension Builder</h1>
+              <p className="login-desc">
+                You are not signed in through Snowflake, or your Snowflake user does not have access to this app.
+                Open the app from its Snowflake endpoint URL and sign in with your Snowflake account.
+              </p>
+            </div>
+            <button type="button" className="login-submit-btn" onClick={() => window.location.reload()}>
+              <span>Try again</span>
+              <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   async function handleLoginWith(loginEmail: string, loginPass: string) {
     setError("");
     setSubmitting(true);

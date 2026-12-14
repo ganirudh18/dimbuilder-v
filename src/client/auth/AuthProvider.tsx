@@ -52,9 +52,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    if (authStatus?.strategy === "snowflake") {
+      // Ends the Snowflake ingress session (Snowpark Container Services logout endpoint).
+      window.location.href = "/sfc-endpoint/logout";
+      return;
+    }
     await apiLogout();
     setUser(null);
-  }, []);
+  }, [authStatus]);
 
   const value: AuthContextValue = {
     user,

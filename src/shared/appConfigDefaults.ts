@@ -47,6 +47,9 @@ export const defaultAppConfig: AppConfig = {
       refreshTokenExpiry: "7d"
     },
     defaultRole: "author",
+    snowflake: {
+      admins: []
+    },
     allowSelfRegistration: false,
     username: "admin",
     password: "changeme"

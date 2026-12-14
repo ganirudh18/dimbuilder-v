@@ -18,7 +18,8 @@ const DEFAULT_USERS: Array<{ id: string; email: string; displayName: string; rol
 
 async function seedDefaultUsers(repos: ReturnType<typeof createRepositories>) {
   const config = loadAppConfig();
-  if (!config.auth.enabled || config.auth.strategy === "none") return;
+  // Snowflake ingress identity has no app passwords; demo logins would only add stray admins.
+  if (!config.auth.enabled || config.auth.strategy === "none" || config.auth.strategy === "snowflake") return;
 
   const password = process.env.DEFAULT_USER_PASSWORD || "1234567890";
   const passwordHash = await hashPassword(password);

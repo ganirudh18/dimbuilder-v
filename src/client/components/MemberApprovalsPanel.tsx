@@ -148,8 +148,8 @@ export function MemberApprovalsPanel({
     <Panel title={isAdmin ? "Pending Approvals" : "My Submitted Changes"}>
       <p style={{ fontSize: "0.85rem", color: "var(--muted)", margin: "0 0 16px 0" }}>
         {isAdmin
-          ? "Structural member/relationship changes proposed by developers for this dimension. Approve to apply immediately, or reject to discard."
-          : "Structural member/relationship changes you've submitted for this dimension. Property edits save immediately and don't appear here."}
+          ? "Older single-change proposals for this dimension. New developer changes are grouped into change requests - review them from Change Requests in the top navigation."
+          : "Older single-change proposals for this dimension. Your new changes are collected in your change request - open Change Requests in the top navigation to review and submit it."}
       </p>
       {status && <div className="modal-status" style={{ marginBottom: 14 }}>{status}</div>}
 

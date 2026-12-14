@@ -24,6 +24,7 @@ import {
 } from "../api/client";
 import { HierarchyAnalyticsPanel } from "./HierarchyAnalyticsPanel";
 import { StatusBadge } from "./ui";
+import { changeRequestRefOf, PENDING_STATUS_LABELS } from "../../shared/changeRequestTypes";
 
 export function HierarchyTree({
   projectId,
@@ -51,7 +52,7 @@ export function HierarchyTree({
   const [analyticsStatus, setAnalyticsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [filterOrphans, setFilterOrphans] = useState(false);
   const [lastMove, setLastMove] = useState<{ childKey: string; oldParentKey: string } | null>(null);
-  const [lastDelete, setLastDelete] = useState<{ label: string; snapshot: HierarchyNodeDeleteSnapshot } | null>(null);
+  const [lastDelete, setLastDelete] = useState<{ label: string; snapshot: HierarchyNodeDeleteSnapshot; changeRequestItemId?: string } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -86,8 +87,8 @@ export function HierarchyTree({
     try {
       const result = await deleteHierarchyLeaf(projectId, dimension.id, key, parentKey);
       setLastMove(null);
-      setLastDelete({ label: key, snapshot: result.snapshot });
-      await refreshAfterDelete(`Deleted ${key}`);
+      setLastDelete({ label: key, snapshot: result.snapshot, changeRequestItemId: changeRequestRefOf(result)?.itemId });
+      await refreshAfterDelete(changeRequestRefOf(result) ? `${key} marked for deletion (pending admin approval)` : `Deleted ${key}`);
     } catch (caught) {
       setStatus(caught instanceof Error ? caught.message : "Delete failed");
     }
@@ -98,8 +99,8 @@ export function HierarchyTree({
     try {
       const result = await deleteHierarchyParentKeepChildren(projectId, dimension.id, key, parentKey);
       setLastMove(null);
-      setLastDelete({ label: key, snapshot: result.snapshot });
-      await refreshAfterDelete(`Deleted ${key} (children kept)`);
+      setLastDelete({ label: key, snapshot: result.snapshot, changeRequestItemId: changeRequestRefOf(result)?.itemId });
+      await refreshAfterDelete(changeRequestRefOf(result) ? `${key} marked for deletion, children kept (pending admin approval)` : `Deleted ${key} (children kept)`);
     } catch (caught) {
       setStatus(caught instanceof Error ? caught.message : "Delete failed");
     }
@@ -111,8 +112,8 @@ export function HierarchyTree({
     try {
       const result = await deleteHierarchyParentWithChildren(projectId, dimension.id, key);
       setLastMove(null);
-      setLastDelete({ label: key, snapshot: result.snapshot });
-      await refreshAfterDelete(`Deleted ${key} and its children`);
+      setLastDelete({ label: key, snapshot: result.snapshot, changeRequestItemId: changeRequestRefOf(result)?.itemId });
+      await refreshAfterDelete(changeRequestRefOf(result) ? `${key} and its children marked for deletion (pending admin approval)` : `Deleted ${key} and its children`);
     } catch (caught) {
       setStatus(caught instanceof Error ? caught.message : "Delete failed");
     }
@@ -121,7 +122,7 @@ export function HierarchyTree({
   async function handleUndoDelete() {
     if (!lastDelete) return;
     try {
-      await undoHierarchyNodeDelete(projectId, dimension.id, lastDelete.snapshot);
+      await undoHierarchyNodeDelete(projectId, dimension.id, lastDelete.snapshot, lastDelete.changeRequestItemId);
       setLastDelete(null);
       await refreshAfterDelete(`Undid delete of ${lastDelete.label}`);
     } catch (caught) {
@@ -232,7 +233,7 @@ export function HierarchyTree({
             Child: existingRelationship.childKey,
           },
         });
-        if ((res as any)?.approvalStatus === "pending_move") {
+        if (changeRequestRefOf(res)) {
           isPending = true;
         }
       } else {
@@ -241,7 +242,7 @@ export function HierarchyTree({
           childKey,
           properties: { Parent: newParentKey, Child: childKey },
         });
-        if ((res as any)?.approvalStatus === "pending_create") {
+        if ((res as any)?.approvalStatus === "pending_create" || changeRequestRefOf(res)) {
           isPending = true;
         }
       }
@@ -264,7 +265,7 @@ export function HierarchyTree({
         isUndo
           ? `Undid move of ${childKey}`
           : isPending
-          ? `Moved ${childKey} under ${newParentKey} (Pending Admin Approval)`
+          ? `Moved ${childKey} under ${newParentKey} — saved to your change request (pending admin approval)`
           : `Moved ${childKey} under ${newParentKey}`
       );
       onRelationshipChanged?.();
@@ -486,14 +487,9 @@ function TreeNode({
 
   const pendingInfo = relationshipStatusMap.get(node.key);
   const isPending = Boolean(pendingInfo);
-  const pendingBadgeText =
-    pendingInfo?.status === "pending_move"
-      ? "Moved (Pending Approval)"
-      : pendingInfo?.status === "pending_create"
-      ? "Pending Create"
-      : pendingInfo?.status === "pending_delete"
-      ? "Pending Delete"
-      : "Pending Approval";
+  const pendingBadgeText = pendingInfo?.status === "pending_move"
+    ? "Moved (Pending Approval)"
+    : (pendingInfo?.status && PENDING_STATUS_LABELS[pendingInfo.status]) || "Pending Approval";
 
   // When searching, hide branches that don't contain any matches
   const childrenContainMatch = useMemo(() => {

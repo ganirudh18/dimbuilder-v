@@ -54,7 +54,11 @@ export interface ServerConfig {
 
 export interface AuthConfig {
   enabled: boolean;
-  strategy: "local" | "oidc" | "none";
+  /**
+   * "snowflake" trusts the Sf-Context-Current-User header that Snowpark Container Services
+   * ingress injects after Snowflake sign-in (no app-level login screen).
+   */
+  strategy: "local" | "oidc" | "snowflake" | "none";
   jwt: {
     secret: string;
     accessTokenExpiry: string;
@@ -66,6 +70,10 @@ export interface AuthConfig {
     clientSecret: string;
     callbackUrl: string;
     scopes: string[];
+  };
+  snowflake?: {
+    /** Snowflake user names (case-insensitive) that are always admins (checkers). */
+    admins: string[];
   };
   defaultRole: "admin" | "author" | "reviewer" | "viewer";
   allowSelfRegistration: boolean;

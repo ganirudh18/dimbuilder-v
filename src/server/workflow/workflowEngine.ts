@@ -18,6 +18,21 @@ function isRoleSufficient(userRole: SystemRole, requiredRole: string): boolean {
   return (hierarchy[userRole] ?? 0) >= (hierarchy[requiredRole] ?? 0);
 }
 
+/**
+ * Maker-checker change requests (change_request_items) are decided through
+ * approval/changeRequestDecisions so their rows are applied or reverted; the generic engine must
+ * never mark them approved on its own (e.g. via auto-advance).
+ */
+async function isChangeRequest(repos: Repositories, changeSetId: string): Promise<boolean> {
+  return (await repos.changeRequests.listItems(changeSetId)).length > 0;
+}
+
+const CHANGE_REQUEST_ERROR = err(
+  "USE_CHANGE_REQUESTS",
+  "This is a developer change request; decide it from the Change Requests screen.",
+  409
+);
+
 export async function submitWorkflow(
   repos: Repositories,
   changeSetId: string,
@@ -28,6 +43,7 @@ export async function submitWorkflow(
   // Find the change set
   const changeSet = await repos.changeSets.get(projectId, changeSetId);
   if (!changeSet) return err("CHANGE_SET_NOT_FOUND", "Change set not found", 404);
+  if (await isChangeRequest(repos, changeSetId)) return CHANGE_REQUEST_ERROR;
 
   // Verify change set status
   if (changeSet.status !== "draft" && changeSet.status !== "validated") {
@@ -79,6 +95,7 @@ export async function approveStep(
   const instance = await repos.workflows.instances.get(instanceId);
   if (!instance) return err("INSTANCE_NOT_FOUND", "Workflow instance not found", 404);
   if (instance.status !== "in_progress") return err("NOT_IN_PROGRESS", "Workflow is not in progress", 409);
+  if (await isChangeRequest(repos, instance.changeSetId)) return CHANGE_REQUEST_ERROR;
 
   // Self-approval check
   if (instance.submittedBy === actorId) {
@@ -145,6 +162,7 @@ export async function rejectWorkflow(
   const instance = await repos.workflows.instances.get(instanceId);
   if (!instance) return err("INSTANCE_NOT_FOUND", "Workflow instance not found", 404);
   if (instance.status !== "in_progress") return err("NOT_IN_PROGRESS", "Workflow is not in progress", 409);
+  if (await isChangeRequest(repos, instance.changeSetId)) return CHANGE_REQUEST_ERROR;
 
   const definition = await repos.workflows.definitions.get(instance.definitionId);
   if (!definition) return err("DEFINITION_NOT_FOUND", "Workflow definition not found", 500);
@@ -184,6 +202,7 @@ export async function cancelWorkflow(
   const instance = await repos.workflows.instances.get(instanceId);
   if (!instance) return err("INSTANCE_NOT_FOUND", "Workflow instance not found", 404);
   if (instance.status !== "in_progress") return err("NOT_IN_PROGRESS", "Workflow is not in progress", 409);
+  if (await isChangeRequest(repos, instance.changeSetId)) return CHANGE_REQUEST_ERROR;
 
   // Only submitter or admin can cancel
   if (instance.submittedBy !== actorId && actorRole !== "admin") {

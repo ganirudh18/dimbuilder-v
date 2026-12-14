@@ -19,10 +19,10 @@ export type BaselineSourceType = "xml" | "snapshot" | "json" | "manual";
 export type MetadataDiffTargetType = "dimension" | "member" | "relationship" | "property";
 export type MetadataDiffChangeType = "add" | "update" | "delete" | "move" | "copy" | "unchanged" | "warning";
 export type MetadataDiffStatus = "completed" | "failed";
-export type ChangeSetStatus = "draft" | "validated" | "approved" | "exported" | "rejected";
+export type ChangeSetStatus = "draft" | "submitted" | "validated" | "approved" | "exported" | "rejected";
 export type ChangeSetApprovalAction = "approve" | "reject" | "comment";
 export type RelationshipOperationType = "add" | "update" | "delete" | "move" | "copy" | "break" | "rebuild" | "unchanged";
-export type EntityApprovalStatus = "pending_create" | "pending_move" | "pending_delete" | "approved";
+export type EntityApprovalStatus = "pending_create" | "pending_update" | "pending_move" | "pending_delete" | "approved";
 export type ExportLoadMode = "full" | "additive" | "propertyUpdate" | "relationshipDelete" | "moveCopy" | "breakBuild";
 export type ReleasePackageMode = ExportLoadMode;
 

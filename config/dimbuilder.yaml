@@ -10,6 +10,11 @@ auth:
   enabled: true
   strategy: local
   allowSelfRegistration: true
+  # Used when strategy is "snowflake" (SPCS ingress identity). Listed users are admins (checkers);
+  # every other Snowflake user gets defaultRole (author = developer / maker).
+  snowflake:
+    admins:
+      - GANIRUDH
 database:
   poolMax: 10
 modules:

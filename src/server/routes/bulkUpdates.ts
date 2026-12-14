@@ -7,11 +7,40 @@ import { getDimensionSchema } from "../../shared/dimensionSchemas";
 import type { DimensionMemberRecord, DimensionRecord, DimensionRelationshipRecord } from "../../shared/types";
 import type { Repositories } from "../db/repositories";
 import { isRecord, loadProjectState } from "../helpers/projectState";
+import { createApprovalMiddleware } from "../approval/approvalMiddleware";
+import type { CaptureScope } from "../approval/changeRequestService";
+import type { Request } from "express";
 
 type RouterDeps = { repos: Repositories; config: AppConfig; getAI?: unknown };
 
-export function createBulkUpdatesRouter({ repos }: RouterDeps): Router {
+export function createBulkUpdatesRouter({ repos, config }: RouterDeps): Router {
   const router = Router({ mergeParams: true });
+  const approval = createApprovalMiddleware(repos, config);
+
+  /** Bulk updates can touch any row of the targeted dimension(s), so the whole dimension is snapshotted. */
+  async function bulkScope(req: Request, dimensionId: string | undefined): Promise<CaptureScope | null> {
+    const projectId = (req.params as Record<string, string>).projectId;
+    const dimensions = await repos.dimensions.listByProject(projectId);
+    const ids = dimensionId ? dimensions.filter((dimension) => dimension.id === dimensionId).map((d) => d.id) : dimensions.map((d) => d.id);
+    if (ids.length === 0) return null;
+    return { projectId, dimensionIds: ids, fullDimensionIds: ids };
+  }
+
+  const captureApplyCsv = approval.capture({
+    action: "bulkUpdate.applyCsv",
+    label: (req) => `Bulk update from CSV (${String(req.body?.mapping?.targetType ?? "member")}s)`,
+    scope: (req) => bulkScope(req, isRecord(req.body?.mapping) ? optionalString(req.body.mapping.dimensionId) : undefined)
+  });
+  const captureApply = approval.capture({
+    action: "bulkUpdate.apply",
+    label: (req) => `Bulk ${String(req.body?.operation ?? "update")} of ${String(req.body?.propertyName ?? "property")}`,
+    scope: (req) => bulkScope(req, isRecord(req.body?.filter) ? optionalString(req.body.filter.dimensionId) : undefined)
+  });
+  const captureRollback = approval.capture({
+    action: "bulkUpdate.rollback",
+    label: () => "Roll back a bulk update",
+    scope: (req) => bulkScope(req, undefined)
+  });
 
   router.post("/preview-csv", async (req, res) => {
     const project = await repos.projects.get((req.params as Record<string, string>).projectId);
@@ -23,7 +52,7 @@ export function createBulkUpdatesRouter({ repos }: RouterDeps): Router {
     res.json(previewBulkUpdateFromCsv(await loadProjectState(repos, project.id), mapping, csv));
   });
 
-  router.post("/apply-csv", async (req, res, next) => {
+  router.post("/apply-csv", captureApplyCsv, async (req, res, next) => {
     try {
       const project = await repos.projects.get((req.params as Record<string, string>).projectId);
       if (!project) return res.status(404).json({ error: "project not found" });
@@ -65,7 +94,7 @@ export function createBulkUpdatesRouter({ repos }: RouterDeps): Router {
     res.json(previewBulkUpdate(await loadProjectState(repos, project.id), request));
   });
 
-  router.post("/apply", async (req, res, next) => {
+  router.post("/apply", captureApply, async (req, res, next) => {
     try {
       const project = await repos.projects.get((req.params as Record<string, string>).projectId);
       if (!project) return res.status(404).json({ error: "project not found" });
@@ -121,7 +150,7 @@ export function createBulkUpdatesRouter({ repos }: RouterDeps): Router {
             status: "applied",
             message: item.warnings.join("; ")
           })),
-          createdBy: "local-admin"
+          createdBy: req.user?.id ?? "local-admin"
         });
         await repos.audit.record({
           projectId: project.id,
@@ -153,7 +182,7 @@ export function createBulkUpdatesRouter({ repos }: RouterDeps): Router {
     res.json(detail);
   });
 
-  router.post("/:jobId/rollback", async (req, res, next) => {
+  router.post("/:jobId/rollback", captureRollback, async (req, res, next) => {
     try {
       const project = await repos.projects.get((req.params as Record<string, string>).projectId);
       if (!project) return res.status(404).json({ error: "project not found" });

@@ -13,6 +13,9 @@ import {
 } from "../workflow/workflowEngine";
 import { evaluateAutoAdvance, runAutoAdvanceCheck } from "../workflow/autoAdvanceEngine";
 import { requireRole } from "../middleware/authorize";
+import { ChangeRequestError } from "../approval/changeRequestService";
+import { approveChangeRequest, recallChangeRequest, rejectChangeRequest } from "../approval/changeRequestDecisions";
+import type { Request, Response } from "express";
 
 const createDefinitionSchema = z.object({
   name: z.string().min(1).max(255),
@@ -50,8 +53,31 @@ const actionSchema = z.object({
   comment: z.string().max(2000).optional()
 });
 
-export function createWorkflowRouter(repos: Repositories, _config: AppConfig): Router {
+export function createWorkflowRouter(repos: Repositories, config: AppConfig): Router {
   const router = Router();
+
+  /**
+   * Workflow instances that belong to a developer change request are decided by the change request
+   * service (whole request), so existing approve/reject buttons keep working.
+   */
+  async function decideChangeRequest(req: Request, res: Response, decision: "approve" | "reject" | "cancel", comment?: string): Promise<void> {
+    const instance = await repos.workflows.instances.get(req.params.id);
+    if (!instance || !req.user) {
+      res.status(404).json({ error: "Workflow instance not found" });
+      return;
+    }
+    try {
+      const detail = decision === "approve"
+        ? await approveChangeRequest(repos, config, instance.changeSetId, req.user, { comment })
+        : decision === "reject"
+          ? await rejectChangeRequest(repos, config, instance.changeSetId, req.user, { comment: comment ?? "" })
+          : await recallChangeRequest(repos, instance.changeSetId, req.user);
+      res.json({ changeRequest: detail, instance: await repos.workflows.instances.get(instance.id) });
+    } catch (error) {
+      const status = error instanceof ChangeRequestError ? error.status : 500;
+      res.status(status).json({ error: error instanceof Error ? error.message : "Decision failed", ...(error instanceof ChangeRequestError ? { code: error.code } : {}) });
+    }
+  }
 
   router.get("/definitions", async (_req, res) => {
     res.json(await repos.workflows.definitions.list());
@@ -125,6 +151,10 @@ export function createWorkflowRouter(repos: Repositories, _config: AppConfig): R
     const projectId = String(req.query.projectId ?? "");
     if (!projectId) return res.status(400).json({ error: "projectId query parameter required" });
     const counts = await repos.workflows.instances.countPendingByDimension(projectId);
+    // Rows flagged by developer change requests (draft or submitted) count towards the badge too.
+    for (const row of await repos.changeRequests.listPendingRowsForProject(projectId)) {
+      counts[row.dimensionId] = (counts[row.dimensionId] ?? 0) + 1;
+    }
     res.json({ counts });
   });
 
@@ -194,6 +224,9 @@ export function createWorkflowRouter(repos: Repositories, _config: AppConfig): R
       (req.user?.role ?? "viewer") as SystemRole,
       parsed.data.comment
     );
+    if (isWorkflowEngineError(result) && result.code === "USE_CHANGE_REQUESTS") {
+      return decideChangeRequest(req, res, "approve", parsed.data.comment);
+    }
     if (isWorkflowEngineError(result)) {
       return res.status(result.status).json({ error: result.message, code: result.code });
     }
@@ -215,6 +248,9 @@ export function createWorkflowRouter(repos: Repositories, _config: AppConfig): R
       (req.user?.role ?? "viewer") as SystemRole,
       parsed.data.comment
     );
+    if (isWorkflowEngineError(result) && result.code === "USE_CHANGE_REQUESTS") {
+      return decideChangeRequest(req, res, "reject", parsed.data.comment);
+    }
     if (isWorkflowEngineError(result)) {
       return res.status(result.status).json({ error: result.message, code: result.code });
     }
@@ -228,6 +264,9 @@ export function createWorkflowRouter(repos: Repositories, _config: AppConfig): R
       req.user?.id ?? "system",
       (req.user?.role ?? "viewer") as SystemRole
     );
+    if (isWorkflowEngineError(result) && result.code === "USE_CHANGE_REQUESTS") {
+      return decideChangeRequest(req, res, "cancel");
+    }
     if (isWorkflowEngineError(result)) {
       return res.status(result.status).json({ error: result.message, code: result.code });
     }

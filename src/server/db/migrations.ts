@@ -232,6 +232,74 @@ const PROJECT_QUERY_WORKBENCH_SQL = `
   CREATE INDEX IF NOT EXISTS idx_project_query_templates_owner ON project_query_templates(project_id, user_id, updated_at);
 `;
 
+// Maker-checker change requests (see src/shared/changeRequestTypes.ts). change_sets rows with
+// is_edit_proposal = 1 are the requests; these tables hold what each request did.
+// change_request_payloads stores deferred-operation inputs (e.g. an uploaded import file) that can
+// exceed the hybrid row limit, so it is a standard table on Snowflake.
+export const CHANGE_REQUESTS_SQL = `
+CREATE TABLE IF NOT EXISTS change_request_items (
+  id TEXT PRIMARY KEY,
+  change_set_id TEXT NOT NULL REFERENCES change_sets(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  dimension_id TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'in_place',
+  status TEXT NOT NULL DEFAULT 'pending',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_at TEXT,
+  decision_comment TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_change_request_items_set ON change_request_items(change_set_id, status);
+
+CREATE TABLE IF NOT EXISTS change_request_rows (
+  id TEXT PRIMARY KEY,
+  change_set_id TEXT NOT NULL REFERENCES change_sets(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  dimension_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  before_json TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_change_request_rows_set ON change_request_rows(change_set_id, status);
+CREATE INDEX IF NOT EXISTS idx_change_request_rows_entity ON change_request_rows(entity_id, status);
+CREATE INDEX IF NOT EXISTS idx_change_request_rows_dimension ON change_request_rows(dimension_id, status);
+
+CREATE TABLE IF NOT EXISTS change_request_row_items (
+  row_id TEXT NOT NULL REFERENCES change_request_rows(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES change_request_items(id) ON DELETE CASCADE,
+  PRIMARY KEY (row_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_change_request_row_items_item ON change_request_row_items(item_id);
+
+CREATE TABLE IF NOT EXISTS change_request_payloads (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES change_request_items(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+`;
+
+// change_sets.status has a CHECK constraint (draft/validated/approved/exported/rejected), so the
+// change-request lifecycle (incl. submitted, partially_approved) lives in request_status.
+const CHANGE_SET_REQUEST_COLUMNS: Array<[string, string]> = [
+  ["request_status", "TEXT"],
+  ["submitted_at", "TEXT"],
+  ["decided_by", "TEXT"],
+  ["decided_at", "TEXT"],
+  ["decision_comment", "TEXT"]
+];
+
 // Nullable on purpose: existing Snowflake hybrid tables get these via ALTER TABLE ADD COLUMN, and the
 // repository maps NULL to the same defaults schema.ts declares for fresh databases.
 const ENVIRONMENT_PAT_COLUMNS: Array<[string, string]> = [
@@ -299,6 +367,12 @@ const syncMigrationAppliers: Record<string, (db: AppDatabase) => void> = {
   },
   "014_onestream_bulk": (db) => {
     db.exec(ONESTREAM_BULK_SQL);
+  },
+  "015_change_requests": (db) => {
+    db.exec(CHANGE_REQUESTS_SQL);
+    for (const [column, definition] of CHANGE_SET_REQUEST_COLUMNS) {
+      ensureColumnSync(db, "change_sets", column, definition);
+    }
   }
 };
 
@@ -417,6 +491,16 @@ export const migrations: Migration[] = [
     description: "Add onestream_jobs (durable bulk import/export/sync jobs) and onestream_fingerprints (delta sync state).",
     up: async (client) => {
       await client.exec(ONESTREAM_BULK_SQL);
+    }
+  },
+  {
+    id: "015_change_requests",
+    description: "Maker-checker change requests: per-action items, touched rows with before-snapshots, deferred payloads, and submit/decision columns on change_sets.",
+    up: async (client) => {
+      await client.exec(CHANGE_REQUESTS_SQL);
+      for (const [column, definition] of CHANGE_SET_REQUEST_COLUMNS) {
+        await ensureColumn(client, "change_sets", column, definition);
+      }
     }
   }
 ];

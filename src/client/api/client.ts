@@ -39,6 +39,7 @@ import type { GroupedOneStreamPropertyDictionary } from "../../shared/oneStreamP
 import type { RelationshipOperationPlan } from "../../shared/relationshipOperations";
 import type { FilterCondition, FilterTarget } from "../../shared/structuredSearch";
 import type { PendingApprovalResponse } from "../../shared/workflowTypes";
+import type { ChangeRequestRef } from "../../shared/changeRequestTypes";
 import type { VersionDiffItem } from "../../shared/versionDiff";
 import {
   apiDelete,
@@ -65,6 +66,7 @@ export {
 } from "./core";
 export * from "./advisory";
 export * from "./auth";
+export * from "./changeRequests";
 export * from "./connectors";
 export * from "./environments";
 export * from "./impact";
@@ -512,8 +514,9 @@ export function createMember(projectId: string, dimensionId: string, body: { mem
 }
 
 export function patchMember(projectId: string, memberId: string, body: { memberKey: string; properties: Record<string, unknown> }) {
-  // `issues` is present when the server re-checked the dimension (rename or previously flagged member).
-  return apiPatchJson<DimensionMemberRecord & { issues?: ValidationIssue[] }>(`/projects/${projectId}/members/${memberId}`, body);
+  // `issues` is present when the server re-checked the dimension (rename or previously flagged member);
+  // `changeRequest` when a developer's edit was saved into their change request instead of going live.
+  return apiPatchJson<DimensionMemberRecord & { issues?: ValidationIssue[]; changeRequest?: ChangeRequestRef }>(`/projects/${projectId}/members/${memberId}`, body);
 }
 
 export function deleteMember(projectId: string, memberId: string) {
@@ -532,7 +535,7 @@ export function createRelationship(projectId: string, dimensionId: string, body:
 }
 
 export function patchRelationship(projectId: string, relationshipId: string, body: { parentKey: string; childKey: string; properties: Record<string, unknown> }) {
-  return apiPatch(`/projects/${projectId}/relationships/${relationshipId}`, body);
+  return apiPatchJson<{ ok: boolean; changeRequest?: ChangeRequestRef }>(`/projects/${projectId}/relationships/${relationshipId}`, body);
 }
 
 export function deleteRelationship(projectId: string, relationshipId: string) {
@@ -547,30 +550,31 @@ export function bulkDeleteRelationships(projectId: string, dimensionId: string, 
 }
 
 export function deleteHierarchyLeaf(projectId: string, dimensionId: string, memberKey: string, parentKey: string | null) {
-  return apiPost<{ ok: boolean; relationshipsDeleted: number; membersDeleted: number; snapshot: HierarchyNodeDeleteSnapshot }>(
+  return apiPost<{ ok: boolean; relationshipsDeleted: number; membersDeleted: number; snapshot: HierarchyNodeDeleteSnapshot; changeRequest?: ChangeRequestRef }>(
     `/projects/${projectId}/dimensions/${dimensionId}/hierarchy-node/delete-leaf`,
     { memberKey, parentKey }
   );
 }
 
 export function deleteHierarchyParentKeepChildren(projectId: string, dimensionId: string, memberKey: string, parentKey: string | null) {
-  return apiPost<{ ok: boolean; relationshipsDeleted: number; relationshipsUpdated: number; membersDeleted: number; snapshot: HierarchyNodeDeleteSnapshot }>(
+  return apiPost<{ ok: boolean; relationshipsDeleted: number; relationshipsUpdated: number; membersDeleted: number; snapshot: HierarchyNodeDeleteSnapshot; changeRequest?: ChangeRequestRef }>(
     `/projects/${projectId}/dimensions/${dimensionId}/hierarchy-node/delete-parent`,
     { memberKey, parentKey }
   );
 }
 
 export function deleteHierarchyParentWithChildren(projectId: string, dimensionId: string, memberKey: string) {
-  return apiPost<{ ok: boolean; relationshipsDeleted: number; membersDeleted: number; memberKeys: string[]; snapshot: HierarchyNodeDeleteSnapshot }>(
+  return apiPost<{ ok: boolean; relationshipsDeleted: number; membersDeleted: number; memberKeys: string[]; snapshot: HierarchyNodeDeleteSnapshot; changeRequest?: ChangeRequestRef }>(
     `/projects/${projectId}/dimensions/${dimensionId}/hierarchy-node/delete-parent-cascade`,
     { memberKey }
   );
 }
 
-export function undoHierarchyNodeDelete(projectId: string, dimensionId: string, snapshot: HierarchyNodeDeleteSnapshot) {
-  return apiPost<{ ok: boolean; relationshipsRestored: number; relationshipsReverted: number; membersRestored: number }>(
+/** For a developer the delete is a pending change: pass its change-request item so undo withdraws it. */
+export function undoHierarchyNodeDelete(projectId: string, dimensionId: string, snapshot: HierarchyNodeDeleteSnapshot, changeRequestItemId?: string) {
+  return apiPost<{ ok: boolean; relationshipsRestored: number; relationshipsReverted: number; membersRestored: number; withdrawn?: boolean }>(
     `/projects/${projectId}/dimensions/${dimensionId}/hierarchy-node/undo`,
-    { snapshot }
+    { snapshot, ...(changeRequestItemId ? { changeRequestItemId } : {}) }
   );
 }
 

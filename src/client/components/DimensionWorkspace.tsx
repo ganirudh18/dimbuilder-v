@@ -70,6 +70,7 @@ export function DimensionWorkspace({
   queryTarget,
   focusMemberKey = null,
   onFocusMemberConsumed,
+  onWorkflowChanged,
 }: {
   projectId: string;
   dimension: DimensionRecord;

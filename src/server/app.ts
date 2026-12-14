@@ -15,6 +15,9 @@ import { createRepositories } from "./db/repositories";
 import { logger } from "./logger";
 import { createBasicAuthMiddleware } from "./middleware/basicAuth";
 import { createAuthenticateMiddleware } from "./middleware/authenticate";
+import { createSnowflakeIdentityResolver } from "./auth/snowflakeIngress";
+import { makerWriteGuard } from "./approval/approvalMiddleware";
+import { requestContextMiddleware } from "./requestContext";
 import { generalRateLimiter, heavyOperationRateLimiter } from "./middleware/rateLimiter";
 import { requestLogger } from "./middleware/requestLogger";
 import { registerApiRoutes } from "./registerApiRoutes";
@@ -69,16 +72,24 @@ export function createApp(db: AppDatabase | DbClient = createDatabase(), config:
   });
 
   // Auth routes handle their own authentication
-  app.use("/api/auth", createAuthRouter(repos, effectiveConfig));
+  const snowflakeResolver = effectiveConfig.auth.enabled && effectiveConfig.auth.strategy === "snowflake"
+    ? createSnowflakeIdentityResolver(effectiveConfig, repos)
+    : undefined;
+  app.use("/api/auth", createAuthRouter(repos, effectiveConfig, snowflakeResolver));
 
   // Apply authentication to all /api routes below depending on strategy
   if (effectiveConfig.auth.strategy === "none" && effectiveConfig.auth.enabled && effectiveConfig.auth.username) {
     // Legacy basic auth fallback when strategy is "none" with credentials configured
     app.use("/api", createBasicAuthMiddleware(effectiveConfig.auth));
   } else if (effectiveConfig.auth.strategy !== "none") {
-    // JWT-based authentication for local/oidc strategies
-    app.use("/api", createAuthenticateMiddleware(effectiveConfig));
+    // JWT-based authentication for local/oidc strategies; Snowflake ingress identity for "snowflake"
+    app.use("/api", createAuthenticateMiddleware(effectiveConfig, repos, snowflakeResolver));
   }
+
+  // Attribute writes to the signed-in user, then stop developers (makers) from calling any write
+  // endpoint that does not route their change through admin approval.
+  app.use("/api", requestContextMiddleware);
+  app.use("/api", makerWriteGuard);
 
   app.use("/api", generalRateLimiter);
   app.use("/api/import", heavyOperationRateLimiter);

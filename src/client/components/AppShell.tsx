@@ -25,7 +25,7 @@ import {
   type DimensionNavItem,
   getExportAvailability,
 } from "../ui/viewModel";
-import { fetchPendingCountsByDimension, updateCurrentProjectVersion, validateProject } from "../api/client";
+import { fetchChangeRequestOverview, fetchPendingCountsByDimension, updateCurrentProjectVersion, validateProject } from "../api/client";
 import { useProjectStore } from "../state/useProjectStore";
 import { useAuth } from "../auth/useAuth";
 import { useTheme } from "../hooks/useTheme";
@@ -46,6 +46,7 @@ import { ValidationDashboard } from "./ValidationDashboard";
 import { ReportingDashboard } from "./ReportingDashboard";
 import { AIInsightsPanel } from "./AIInsightsPanel";
 import { AuditLogViewer } from "./AuditLogViewer";
+import { ChangeRequestsPanel } from "./ChangeRequestsPanel";
 import { ProjectQueryPanel } from "./ProjectQueryPanel";
 import type { ProjectQueryTarget } from "../../shared/projectQuery";
 import { ToastProvider } from "./Toast";
@@ -62,6 +63,7 @@ const AUDIT_LOG_VALUE = "__audit_log__";
 const CHAT_VALUE = "__chat__";
 const ENVIRONMENTS_VALUE = "__environments__";
 const USERS_VALUE = "__users__";
+const CHANGE_REQUESTS_VALUE = "__change_requests__";
 
 function mobileNavLabel(item: DimensionNavItem) {
   if (item.issueSummary.errors > 0)
@@ -83,10 +85,13 @@ export function AppShell({
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [pendingCounts, setPendingCounts] = useState<Record<string, number>>({});
+  /** Admin: submitted requests awaiting review. Developer: changes in their open draft. */
+  const [changeRequestBadge, setChangeRequestBadge] = useState(0);
 
   const refreshPendingCounts = useCallback(async () => {
     if (!store.selectedProjectId) {
       setPendingCounts({});
+      setChangeRequestBadge(0);
       return;
     }
     try {
@@ -94,6 +99,12 @@ export function AppShell({
       setPendingCounts(counts);
     } catch {
       setPendingCounts({});
+    }
+    try {
+      const overview = await fetchChangeRequestOverview(store.selectedProjectId);
+      setChangeRequestBadge(overview.role === "admin" ? overview.awaitingReview : overview.draft?.pendingItemCount ?? 0);
+    } catch {
+      setChangeRequestBadge(0);
     }
   }, [store.selectedProjectId]);
 
@@ -411,7 +422,7 @@ export function AppShell({
                   <div className="user-popover-role-row">
                     <span className="user-popover-role-label">System Role</span>
                     <span className={`user-popover-role-badge ${user.role === "admin" ? "admin" : "developer"}`}>
-                      {user.role === "admin" ? "Administrator" : "Developer"}
+                      {user.role === "admin" ? "Administrator (approver)" : "Developer (changes need approval)"}
                     </span>
                   </div>
 
@@ -488,12 +499,24 @@ export function AppShell({
           >
             Project Query
           </button>
-          <button
-            className={`secondary-nav-item ${activeWorkspace === ENVIRONMENTS_VALUE ? "active" : ""}`}
-            onClick={() => setActiveWorkspace(ENVIRONMENTS_VALUE)}
-          >
-            Environments
-          </button>
+          {user && store.selectedProjectId && (
+            <button
+              className={`secondary-nav-item ${activeWorkspace === CHANGE_REQUESTS_VALUE ? "active" : ""}`}
+              onClick={() => setActiveWorkspace(CHANGE_REQUESTS_VALUE)}
+              title={user.role === "admin" ? "Developer changes awaiting your approval" : "Your change request"}
+            >
+              Change Requests
+              {changeRequestBadge > 0 && <span className="nav-pending-badge" style={{ marginLeft: 6 }}>{changeRequestBadge}</span>}
+            </button>
+          )}
+          {(!user || user.role === "admin") && (
+            <button
+              className={`secondary-nav-item ${activeWorkspace === ENVIRONMENTS_VALUE ? "active" : ""}`}
+              onClick={() => setActiveWorkspace(ENVIRONMENTS_VALUE)}
+            >
+              Environments
+            </button>
+          )}
           {user?.role === "admin" && (
             <button
               className={`secondary-nav-item ${activeWorkspace === ADMIN_VALUE ? "active" : ""}`}
@@ -638,6 +661,14 @@ export function AppShell({
             <EnvironmentPanel projectId={store.selectedProjectId ?? undefined} />
           ) : activeWorkspace === USERS_VALUE && user?.role === "admin" ? (
             <UserManagementPanel />
+          ) : activeWorkspace === CHANGE_REQUESTS_VALUE && store.selectedProjectId ? (
+            <ChangeRequestsPanel
+              projectId={store.selectedProjectId}
+              onChanged={() => {
+                void refreshPendingCounts();
+                void store.refresh(store.selectedProjectId ?? undefined);
+              }}
+            />
           ) : !showProjectOverview &&
             activeDimension &&
             store.selectedProjectId ? (

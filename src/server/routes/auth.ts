@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword } from "../auth/passwords";
 import { signAccessToken, signRefreshToken, verifyAccessToken, verifyRefreshToken, type TokenConfig } from "../auth/tokens";
 import { createAuthenticateMiddleware } from "../middleware/authenticate";
 import { createOidcHandlers, type OidcHandlers } from "../auth/oidcStrategy";
+import type { SnowflakeIdentityResolver } from "../auth/snowflakeIngress";
 
 // --- Zod Schemas ---
 
@@ -44,7 +45,7 @@ function userRowToAuthUser(row: UserRow): AuthUser {
     id: row.id,
     email: row.email,
     displayName: row.display_name,
-    authProvider: row.auth_provider as "local" | "oidc",
+    authProvider: row.auth_provider as AuthUser["authProvider"],
     role: row.role as SystemRole,
     isActive: row.is_active === 1,
     avatarUrl: row.avatar_url ?? undefined
@@ -75,9 +76,10 @@ function parseRefreshTokenExpiryMs(expiry: string): number {
 
 // --- Router Factory ---
 
-export function createAuthRouter(repos: Repositories, config: AppConfig): Router {
+export function createAuthRouter(repos: Repositories, config: AppConfig, snowflakeResolver?: SnowflakeIdentityResolver): Router {
   const router = Router();
   const tokenConfig = getTokenConfig(config);
+  const meAuthenticate = createAuthenticateMiddleware(config, repos, snowflakeResolver);
 
   // GET /status — public endpoint for client to check auth configuration
   router.get("/status", (_req, res) => {
@@ -90,6 +92,14 @@ export function createAuthRouter(repos: Repositories, config: AppConfig): Router
 
   // Per-instance rate limiting state
   const failedAttempts = new Map<string, FailedAttempt>();
+
+  // With Snowflake ingress identity, Snowflake signs users in; app passwords are not used.
+  if (config.auth.strategy === "snowflake") {
+    const handledBySnowflake = (_req: unknown, res: import("express").Response) =>
+      res.status(400).json({ error: "Sign-in is handled by Snowflake for this app.", code: "SNOWFLAKE_SIGN_IN" });
+    router.post("/login", handledBySnowflake);
+    router.post("/register", handledBySnowflake);
+  }
 
   function checkRateLimit(email: string): boolean {
     const now = Date.now();
@@ -257,7 +267,7 @@ export function createAuthRouter(repos: Repositories, config: AppConfig): Router
   });
 
   // GET /me
-  router.get("/me", createAuthenticateMiddleware(config), (req, res) => {
+  router.get("/me", meAuthenticate, (req, res) => {
     if (!req.user) {
       return res.status(401).json({ error: "Authentication required" });
     }

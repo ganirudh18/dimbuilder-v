@@ -20,6 +20,8 @@ import { writeProjectXmlToWritable } from "../../shared/xmlExport";
 import type { Repositories } from "../db/repositories";
 import { runProjectValidation } from "../helpers/runValidation";
 import { sendExportLimitError } from "../exportGuards";
+import { isChecker, loadApprovedProjectRows } from "../approval/changeRequestService";
+import { currentUserId } from "../requestContext";
 
 type RouterDeps = { repos: Repositories; config: AppConfig; getAI?: unknown };
 
@@ -29,7 +31,8 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
   router.get("/", async (req, res) => {
     const project = await repos.projects.get((req.params as Record<string, string>).projectId);
     if (!project) return res.status(404).json({ error: "project not found" });
-    res.json(await repos.changeSets.listByProject(project.id));
+    // Developer change requests share the change_sets table but have their own screen and endpoints.
+    res.json((await repos.changeSets.listByProject(project.id)).filter((changeSet) => !changeSet.isEditProposal));
   });
 
   router.post("/", async (req, res) => {
@@ -54,7 +57,7 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
       description: String(body.description ?? ""),
       targetEnvironment: String(body.targetEnvironment ?? ""),
       items: diffItems,
-      createdBy: "local-admin"
+      createdBy: currentUserId()
     });
     await repos.audit.record({ projectId: project.id, action: "changeSet.create", entityType: "changeSet", entityId: changeSet.id, after: changeSet });
     res.status(201).json(await repos.changeSets.getDetail(project.id, changeSet.id));
@@ -72,7 +75,15 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
     const project = await repos.projects.get((req.params as Record<string, string>).projectId);
     if (!project) return res.status(404).json({ error: "project not found" });
     const status = parseChangeSetStatus(req.body?.status);
-    const updated = await repos.changeSets.update(project.id, (req.params as Record<string, string>).changeSetId, {
+    const existing = await repos.changeSets.get(project.id, (req.params as Record<string, string>).changeSetId);
+    if (!existing) return res.status(404).json({ error: "change set not found" });
+    if (existing.isEditProposal) {
+      return res.status(409).json({ error: "Change requests are managed from the Change Requests screen.", code: "USE_CHANGE_REQUESTS" });
+    }
+    if (status && status !== "draft" && status !== existing.status && !isChecker(req.user)) {
+      return res.status(403).json({ error: "Only an admin can approve, reject or export a change set.", code: "ADMIN_ONLY" });
+    }
+    const updated = await repos.changeSets.update(project.id, existing.id, {
       name: typeof req.body?.name === "string" ? req.body.name : undefined,
       description: typeof req.body?.description === "string" ? req.body.description : undefined,
       targetEnvironment: typeof req.body?.targetEnvironment === "string" ? req.body.targetEnvironment : undefined,
@@ -96,7 +107,7 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
     await repos.changeSets.recordApproval(project.id, detail.changeSet.id, {
       action: "comment",
       comment: validationSummary.blockingIssues === 0 ? "Validation completed with no blocking issues." : `Validation completed with ${validationSummary.blockingIssues} blocking issue(s).`,
-      createdBy: "local-admin"
+      createdBy: currentUserId()
     });
     await repos.audit.record({ projectId: project.id, action: "changeSet.validate", entityType: "changeSet", entityId: detail.changeSet.id, after: validationSummary });
     res.json({
@@ -122,7 +133,7 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
     const approval = await repos.changeSets.recordApproval(project.id, detail.changeSet.id, {
       action: "approve",
       comment: bypassValidation ? `[Validation bypass] ${comment}`.trim() : comment,
-      createdBy: "local-admin"
+      createdBy: currentUserId()
     });
     const updated = await repos.changeSets.update(project.id, detail.changeSet.id, { status: "approved" });
     await repos.audit.record({ projectId: project.id, action: "changeSet.approve", entityType: "changeSet", entityId: detail.changeSet.id, after: { approval, validationSummary, bypassValidation } });
@@ -137,7 +148,7 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
     const approval = await repos.changeSets.recordApproval(project.id, detail.changeSet.id, {
       action: "reject",
       comment: String(req.body?.comment ?? ""),
-      createdBy: "local-admin"
+      createdBy: currentUserId()
     });
     const updated = await repos.changeSets.update(project.id, detail.changeSet.id, { status: "rejected" });
     await repos.audit.record({ projectId: project.id, action: "changeSet.reject", entityType: "changeSet", entityId: detail.changeSet.id, after: approval });
@@ -235,7 +246,7 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
         packageName,
         packagePath,
         manifest,
-        createdBy: "local-admin"
+        createdBy: currentUserId()
       });
       const updated = await repos.changeSets.update(project.id, detail.changeSet.id, { status: "exported" });
       await repos.audit.record({ projectId: project.id, action: "changeSet.package", entityType: "changeSet", entityId: detail.changeSet.id, after: { package: packageRecord, manifest } });
@@ -264,14 +275,16 @@ export function createChangeSetsRouter({ repos, config }: RouterDeps): Router {
   return router;
 }
 
+/** Release packages carry only approved metadata; pending developer changes are left out. */
 async function readSnapshot(repos: Repositories, projectId: string) {
   const project = await repos.projects.get(projectId);
   if (!project) throw Object.assign(new Error("project not found"), { status: 404 });
+  const approved = await loadApprovedProjectRows(repos, project.id);
   return {
     project,
     dimensions: await repos.dimensions.listByProject(project.id),
-    members: await repos.members.listByProject(project.id),
-    relationships: await repos.relationships.listByProject(project.id),
+    members: approved.members,
+    relationships: approved.relationships,
     varyingPropertyValues: await repos.varyingProperties.listVaryingPropertyValues(project.id)
   };
 }

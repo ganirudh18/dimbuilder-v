@@ -502,6 +502,319 @@
       "uniqueKeys": []
     },
     {
+      "name": "change_request_items",
+      "kind": "hybrid",
+      "columns": [
+        {
+          "name": "id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": true
+        },
+        {
+          "name": "change_set_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "project_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "dimension_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "''",
+          "primaryKey": false
+        },
+        {
+          "name": "action",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "label",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "''",
+          "primaryKey": false
+        },
+        {
+          "name": "mode",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "'in_place'",
+          "primaryKey": false
+        },
+        {
+          "name": "status",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "'pending'",
+          "primaryKey": false
+        },
+        {
+          "name": "payload_json",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "'{}'",
+          "primaryKey": false
+        },
+        {
+          "name": "created_by",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "created_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "updated_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "decided_by",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "decided_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "decision_comment",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "''",
+          "primaryKey": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": []
+    },
+    {
+      "name": "change_request_payloads",
+      "kind": "standard",
+      "columns": [
+        {
+          "name": "id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR(134217728)",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": true
+        },
+        {
+          "name": "item_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR(134217728)",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "data",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR(134217728)",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "created_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR(134217728)",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": []
+    },
+    {
+      "name": "change_request_row_items",
+      "kind": "hybrid",
+      "columns": [
+        {
+          "name": "row_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": true
+        },
+        {
+          "name": "item_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": true
+        }
+      ],
+      "primaryKey": [
+        "row_id",
+        "item_id"
+      ],
+      "uniqueKeys": []
+    },
+    {
+      "name": "change_request_rows",
+      "kind": "hybrid",
+      "columns": [
+        {
+          "name": "id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": true
+        },
+        {
+          "name": "change_set_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "project_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "dimension_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "kind",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "entity_id",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "operation",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "label",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "''",
+          "primaryKey": false
+        },
+        {
+          "name": "before_json",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "status",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": "'pending'",
+          "primaryKey": false
+        },
+        {
+          "name": "created_by",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "created_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "updated_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": []
+    },
+    {
       "name": "change_set_approvals",
       "kind": "hybrid",
       "columns": [
@@ -770,6 +1083,46 @@
           "sqliteType": "TEXT",
           "snowflakeType": "VARCHAR",
           "notNull": true,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "request_status",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "submitted_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "decided_by",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "decided_at",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
+          "defaultValue": null,
+          "primaryKey": false
+        },
+        {
+          "name": "decision_comment",
+          "sqliteType": "TEXT",
+          "snowflakeType": "VARCHAR",
+          "notNull": false,
           "defaultValue": null,
           "primaryKey": false
         }
@@ -6993,6 +7346,62 @@
       "declared": true
     },
     {
+      "table": "change_request_items",
+      "column": "project_id",
+      "refTable": "projects",
+      "refColumn": "id",
+      "onDelete": "CASCADE",
+      "declared": true
+    },
+    {
+      "table": "change_request_items",
+      "column": "change_set_id",
+      "refTable": "change_sets",
+      "refColumn": "id",
+      "onDelete": "CASCADE",
+      "declared": true
+    },
+    {
+      "table": "change_request_payloads",
+      "column": "item_id",
+      "refTable": "change_request_items",
+      "refColumn": "id",
+      "onDelete": "CASCADE",
+      "declared": false
+    },
+    {
+      "table": "change_request_row_items",
+      "column": "item_id",
+      "refTable": "change_request_items",
+      "refColumn": "id",
+      "onDelete": "CASCADE",
+      "declared": true
+    },
+    {
+      "table": "change_request_row_items",
+      "column": "row_id",
+      "refTable": "change_request_rows",
+      "refColumn": "id",
+      "onDelete": "CASCADE",
+      "declared": true
+    },
+    {
+      "table": "change_request_rows",
+      "column": "project_id",
+      "refTable": "projects",
+      "refColumn": "id",
+      "onDelete": "CASCADE",
+      "declared": true
+    },
+    {
+      "table": "change_request_rows",
+      "column": "change_set_id",
+      "refTable": "change_sets",
+      "refColumn": "id",
+      "onDelete": "CASCADE",
+      "declared": true
+    },
+    {
       "table": "change_set_approvals",
       "column": "change_set_id",
       "refTable": "change_sets",
@@ -7677,6 +8086,10 @@
     "project_baselines",
     "metadata_diff_runs",
     "change_sets",
+    "change_request_items",
+    "change_request_payloads",
+    "change_request_rows",
+    "change_request_row_items",
     "change_set_approvals",
     "metadata_diff_items",
     "change_set_items",
